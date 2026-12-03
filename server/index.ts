@@ -642,7 +642,8 @@ app.post('/api/auth/login', async (req, res) => {
     const message = error instanceof FenixError ? error.message : 'Não foi possível conectar ao Fênix agora.';
     updateProgress(loginProgress.get(progressId)?.stage ?? 0, { status: 'error', error: message }); cleanupProgress();
     logger.warn('Falha ao autenticar no Fênix', { status: error instanceof FenixError ? error.status : undefined, message });
-    return res.status(502).json({ error: message });
+    const status = error instanceof FenixError && error.status === 428 ? 428 : 502;
+    return res.status(status).json({ error: message });
   }
 });
 
@@ -791,7 +792,7 @@ app.post('/api/fenix-session/reauthenticate', requireSession, async (req, res) =
     updateProgress(loginProgress.get(progressId)?.stage ?? 0, { status: 'error', error: message });
     cleanupProgress();
     logger.warn('Falha ao reconectar sessão principal do Fênix', { status: error instanceof FenixError ? error.status : undefined, message });
-    return res.status(error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
+    return res.status(error instanceof FenixError && error.status === 428 ? 428 : error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
   }
 });
 
@@ -841,7 +842,7 @@ app.post('/api/fenix-connections/login', requireSession, async (req, res) => {
     const message = error instanceof FenixError ? error.message : 'Não foi possível conectar essa conta ao Fênix agora.';
     updateProgress(loginProgress.get(progressId)?.stage ?? 0, { status: 'error', error: message }); cleanupProgress();
     logger.warn('Falha ao autenticar uma conexão Fênix adicional', { status: error instanceof FenixError ? error.status : undefined });
-    return res.status(error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
+    return res.status(error instanceof FenixError && error.status === 428 ? 428 : error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
   }
 });
 
@@ -1025,7 +1026,7 @@ app.post('/api/fenix-connections/:id/reauthenticate', requireSession, async (req
     return res.json({ ok: true, label: connection.label });
   } catch (error) {
     const message = error instanceof FenixError ? error.message : 'Não foi possível reconectar essa conta agora.';
-    return res.status(error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
+    return res.status(error instanceof FenixError && error.status === 428 ? 428 : error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
   }
 });
 

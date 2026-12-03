@@ -182,9 +182,8 @@ export async function loginFenix(
         compareSemver(detected.version, FENIX_FALLBACK_FRONTEND_VERSION) >= 0 &&
         compareSemver(detected.version, frontendVersion) >= 0 && differentOrNewer &&
         promoteFenixFrontendVersion(frontendVersion, detected.version, detected.bundleHash)) {
-      result = await postLogin(detected.version);
-      payload = result.body as any;
-      user = payload?.user ?? payload?.data?.user;
+      onRejected?.(status, result.response.ok);
+      throw new FenixError('O Fênix atualizou a validação de acesso. Refaça o hCaptcha e tente novamente.', 428);
     }
   }
 

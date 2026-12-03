@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import {
   FENIX_DETECTED_VERSION_SETTING,
   FENIX_SUPERSEDED_ENV_VERSION_SETTING,
+  FenixError,
   clearFenixFrontendDetectionCache,
   detectFenixFrontendVersion,
   getFenixFrontendVersion,
@@ -81,19 +82,25 @@ test('FENIX_FRONTEND_VERSION do ambiente é a versão inicial enviada no login',
   });
 });
 
-test('rejeição explícita substitui versão do ambiente, persiste no SQLite e vale após limpar o cache', async () => {
+test('rejeição de versão exige um novo token hCaptcha antes do próximo login', async () => {
   await withVersionState('2.19.3', async () => {
     const sentVersions: string[] = [];
+    const sentCaptchaTokens: string[] = [];
+    const usedCaptchaTokens = new Set<string>();
     let bundleRequests = 0;
     const fakeFetch: typeof fetch = async (input, init) => {
       const url = requestUrl(input);
       if (url.pathname === '/api/v1/csrf-cookie') return new Response(null, { status: 204 });
       if (url.pathname === '/api/v1/authenticate') {
-        const version = String(JSON.parse(String(init?.body)).version);
-        sentVersions.push(version);
-        return sentVersions.length === 1
-          ? jsonResponse({ errors: { version: ['Versão desatualizada'] } }, 426)
-          : jsonResponse({ user: { id: 23 } }, 200);
+        const body = JSON.parse(String(init?.body)) as { version: string; hcaptcha_token: string };
+        sentVersions.push(body.version);
+        sentCaptchaTokens.push(body.hcaptcha_token);
+        if (usedCaptchaTokens.has(body.hcaptcha_token)) {
+          return jsonResponse({ message: 'already-seen-response' }, 401);
+        }
+        usedCaptchaTokens.add(body.hcaptcha_token);
+        if (body.version === '2.19.3') return jsonResponse({ errors: { version: ['Versão desatualizada'] } }, 426);
+        return jsonResponse({ user: { id: 23 } }, 200);
       }
       if (url.pathname === '/') return new Response(BUNDLE_INDEX, { status: 200, headers: { 'content-type': 'text/html' } });
       if (url.pathname === '/js/app.a1b2c3d4.js') {
@@ -103,10 +110,15 @@ test('rejeição explícita substitui versão do ambiente, persiste no SQLite e 
       return new Response('not found', { status: 404 });
     };
     await withFetch(fakeFetch, async () => {
-      const result = await loginFenix('fixture@example.invalid', 'fixture-password', 'fixture-captcha');
+      await assert.rejects(
+        loginFenix('fixture@example.invalid', 'fixture-password', 'single-use-captcha-1'),
+        (error) => error instanceof FenixError && error.status === 428
+      );
+      const result = await loginFenix('fixture@example.invalid', 'fixture-password', 'single-use-captcha-2');
       assert.equal(result?.user.id, 23);
     });
     assert.deepEqual(sentVersions, ['2.19.3', '2.20.0']);
+    assert.deepEqual(sentCaptchaTokens, ['single-use-captcha-1', 'single-use-captcha-2']);
     assert.equal(bundleRequests, 1);
     assert.equal(getSetting(FENIX_SUPERSEDED_ENV_VERSION_SETTING), '2.19.3');
     assert.equal(getSetting(FENIX_DETECTED_VERSION_SETTING), '2.20.0');
