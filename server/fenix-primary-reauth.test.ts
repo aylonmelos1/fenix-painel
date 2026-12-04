@@ -22,7 +22,7 @@ async function freePort() {
 
 const wait = (milliseconds: number) => new Promise((resolveWait) => setTimeout(resolveWait, milliseconds));
 
-test('fenix primary account reauthentication lifecycle (same account OK, different account 409)', { timeout: 30_000 }, async (t) => {
+test('fenix primary login version rejection and reauthentication lifecycle', { timeout: 30_000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'fenix-primary-reauth-'));
   const mockModule = join(directory, 'mock-fenix-upstream.mjs');
   const port = await freePort();
@@ -56,6 +56,9 @@ globalThis.fetch = async (input, init = {}) => {
 
   if (url.pathname === '/api/v1/authenticate' && method === 'POST') {
     const body = JSON.parse(String(init.body || '{}'));
+    if (body.email === 'versao@example.test') {
+      return json({ errors: { version: ['Versão desatualizada'] } }, 426);
+    }
     const user = accounts.get(String(body.email || ''));
     if (!user || body.password !== user.password || body.hcaptcha_token !== 'test-captcha') {
       return json({ message: 'Credenciais inválidas' }, 401);
@@ -64,6 +67,18 @@ globalThis.fetch = async (input, init = {}) => {
     sessions.set(token, user);
     return json({ user: { id: user.id, name: user.name, email: body.email } }, 200, {
       'set-cookie': 'fenix_cbmba_session=' + token + '; Path=/; Secure; HttpOnly; SameSite=Lax'
+    });
+  }
+
+  if (url.pathname === '/' && method === 'GET') {
+    return new Response('<html><script src="/js/app.a1b2c3d4.js"></script></html>', {
+      status: 200, headers: { 'content-type': 'text/html' }
+    });
+  }
+
+  if (url.pathname === '/js/app.a1b2c3d4.js' && method === 'GET') {
+    return new Response('window.app={info:{version:"2.20.0"}};', {
+      status: 200, headers: { 'content-type': 'application/javascript' }
     });
   }
 
@@ -95,6 +110,7 @@ globalThis.fetch = async (input, init = {}) => {
       NODE_ENV: 'test',
       FENIX_BASE_URL: 'https://fenix.cbm.ba.gov.br',
       FENIX_PROXY_TOKEN: '',
+      FENIX_FRONTEND_VERSION: '2.19.3',
       NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${mockModule}`].filter(Boolean).join(' ')
     },
     stdio: ['ignore', 'pipe', 'pipe']
@@ -160,6 +176,32 @@ globalThis.fetch = async (input, init = {}) => {
   );
 
   const authHeader = { Cookie: `fenix_painel_session=${panelSessionToken}` };
+
+  const invalidMainLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'invalid@example.test',
+      password: 'wrong-password',
+      hcaptchaToken: 'test-captcha',
+      progressId: randomUUID()
+    })
+  });
+  assert.equal(invalidMainLogin.status, 401);
+
+  const versionRejectedLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'versao@example.test',
+      password: 'synthetic-password',
+      hcaptchaToken: 'test-captcha',
+      progressId: randomUUID()
+    })
+  });
+  assert.equal(versionRejectedLogin.status, 428);
+  const versionRejectedBody = await versionRejectedLogin.json() as { error: string };
+  assert.match(versionRejectedBody.error, /hCaptcha/);
 
   // 2. Verificar GET /api/fenix-session/status -> deve retornar status: 'expired'
   const statusRes1 = await fetch(`${baseUrl}/api/fenix-session/status`, { headers: authHeader });

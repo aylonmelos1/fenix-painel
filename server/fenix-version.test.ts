@@ -170,9 +170,10 @@ test('falhas transitórias não consultam bundle nem marcam a versão do ambient
   });
 });
 
-test('401 de credencial com bundle na mesma versão não substitui a versão do ambiente', async () => {
+test('401 de credencial preserva a resposta mesmo com bundle mais novo', async () => {
   await withVersionState('2.19.3', async () => {
     const sentVersions: string[] = [];
+    let bundleRequests = 0;
     const fakeFetch: typeof fetch = async (input, init) => {
       const url = requestUrl(input);
       if (url.pathname === '/api/v1/csrf-cookie') return new Response(null, { status: 204 });
@@ -180,14 +181,21 @@ test('401 de credencial com bundle na mesma versão não substitui a versão do 
         sentVersions.push(String(JSON.parse(String(init?.body)).version));
         return jsonResponse({ message: 'Credenciais inválidas' }, 401);
       }
-      if (url.pathname === '/') return new Response(BUNDLE_INDEX, { status: 200, headers: { 'content-type': 'text/html' } });
-      if (url.pathname === '/js/app.a1b2c3d4.js') return bundleResponse('2.19.3');
+      if (url.pathname === '/') {
+        bundleRequests += 1;
+        return new Response(BUNDLE_INDEX, { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      if (url.pathname === '/js/app.a1b2c3d4.js') {
+        bundleRequests += 1;
+        return bundleResponse('2.20.0');
+      }
       return new Response('not found', { status: 404 });
     };
     await withFetch(fakeFetch, async () => {
       assert.equal(await loginFenix('fixture@example.invalid', 'wrong-password', 'fixture-captcha'), undefined);
     });
     assert.deepEqual(sentVersions, ['2.19.3']);
+    assert.equal(bundleRequests, 0, 'credencial inválida não deve consultar nem promover uma versão nova');
     assert.equal(getSetting(FENIX_SUPERSEDED_ENV_VERSION_SETTING), undefined);
     assert.equal(getFenixFrontendVersion(), '2.19.3');
   });
