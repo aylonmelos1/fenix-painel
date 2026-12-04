@@ -172,19 +172,15 @@ export async function loginFenix(
   let payload = result.body as any;
   let user = payload?.user ?? payload?.data?.user;
   const status = result.response.status;
-  if ((!result.response.ok || !user?.id) && [400, 401, 403, 409, 412, 422, 426].includes(status)) {
-    const explicitRejection = isExplicitFenixVersionRejection(status, payload);
+  const explicitVersionRejection = isExplicitFenixVersionRejection(status, payload);
+  if ((!result.response.ok || !user?.id) && explicitVersionRejection) {
     const detected = await detectFenixFrontendVersion({ forceRefresh: true });
-    const differentOrNewer = explicitRejection
-      ? detected.version !== frontendVersion
-      : compareSemver(detected.version, frontendVersion) > 0;
     if (detected.source === 'bundle' && isValidSemver(detected.version) &&
         compareSemver(detected.version, FENIX_FALLBACK_FRONTEND_VERSION) >= 0 &&
-        compareSemver(detected.version, frontendVersion) >= 0 && differentOrNewer &&
+        compareSemver(detected.version, frontendVersion) > 0 &&
         promoteFenixFrontendVersion(frontendVersion, detected.version, detected.bundleHash)) {
-      result = await postLogin(detected.version);
-      payload = result.body as any;
-      user = payload?.user ?? payload?.data?.user;
+      onRejected?.(status, result.response.ok);
+      throw new FenixError('O Fênix atualizou a validação de acesso. Refaça o hCaptcha e tente novamente.', 428);
     }
   }
 
