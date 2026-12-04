@@ -111,10 +111,10 @@ test('rejeição de versão exige um novo token hCaptcha antes do próximo login
     };
     await withFetch(fakeFetch, async () => {
       await assert.rejects(
-        loginFenix('fixture@example.invalid', 'fixture-password', 'single-use-captcha-1'),
+        loginFenix('fixture@example.invalid', 'synthetic-input-42', 'single-use-captcha-1'),
         (error) => error instanceof FenixError && error.status === 428
       );
-      const result = await loginFenix('fixture@example.invalid', 'fixture-password', 'single-use-captcha-2');
+      const result = await loginFenix('fixture@example.invalid', 'synthetic-input-42', 'single-use-captcha-2');
       assert.equal(result?.user.id, 23);
     });
     assert.deepEqual(sentVersions, ['2.19.3', '2.20.0']);
