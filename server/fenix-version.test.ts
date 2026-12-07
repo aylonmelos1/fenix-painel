@@ -76,7 +76,7 @@ test('FENIX_FRONTEND_VERSION do ambiente é a versão inicial enviada no login',
       return new Response('not found', { status: 404 });
     };
     await withFetch(fakeFetch, async () => {
-      const result = await loginFenix('fixture@example.invalid', 'not-a-real-password', 'fixture-captcha');
+      const result = await loginFenix('fixture@example.invalid', 'synthetic-input-42', 'fixture-captcha');
       assert.equal(result?.user.id, 17);
     });
     assert.deepEqual(sentVersions, ['2.19.3']);
@@ -144,7 +144,7 @@ test('falhas transitórias não consultam bundle nem marcam a versão do ambient
         return new Response(BUNDLE_INDEX, { status: 200 });
       };
       await withFetch(fakeFetch, async () => {
-        const result = await loginFenix('fixture@example.invalid', 'fixture-password', 'fixture-captcha');
+        const result = await loginFenix('fixture@example.invalid', 'synthetic-input-42', 'fixture-captcha');
         assert.equal(result, undefined);
       });
       assert.equal(bundleRequests, 0, 'HTTP ' + status + ' não deve consultar o bundle');
@@ -162,7 +162,7 @@ test('falhas transitórias não consultam bundle nem marcam a versão do ambient
     };
     await withFetch(timeoutFetch, async () => {
       await assert.rejects(
-        loginFenix('fixture@example.invalid', 'fixture-password', 'fixture-captcha'),
+        loginFenix('fixture@example.invalid', 'synthetic-input-42', 'fixture-captcha'),
         /timeout de fixture/
       );
     });
@@ -203,7 +203,7 @@ async function assertCredential401DoesNotPromoteBundle(body: unknown) {
       return new Response('not found', { status: 404 });
     };
     await withFetch(fakeFetch, async () => {
-      assert.equal(await loginFenix('fixture@example.invalid', 'wrong-password', 'fixture-captcha'), undefined);
+      assert.equal(await loginFenix('fixture@example.invalid', 'synthetic-input-42', 'fixture-captcha'), undefined);
     });
     assert.deepEqual(sentVersions, ['2.19.3']);
     assert.equal(bundleRequests, 0, 'credencial inválida não deve consultar nem promover uma versão nova');
@@ -320,7 +320,7 @@ test('login recusa bundle HTTP 200 sem versão, preserva a versão válida e apl
     };
 
     await withFetch(fakeFetch, async () => {
-      assert.equal(await loginFenix('fixture@example.invalid', 'fixture-password', 'fixture-captcha'), undefined);
+      assert.equal(await loginFenix('fixture@example.invalid', 'synthetic-input-42', 'fixture-captcha'), undefined);
     });
 
     assert.equal(indexRequests, 1, 'a rejeição elegível consulta o índice HTTP 200');
