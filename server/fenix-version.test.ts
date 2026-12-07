@@ -4,9 +4,11 @@ import { execFileSync } from 'node:child_process';
 import {
   FENIX_DETECTED_VERSION_SETTING,
   FENIX_SUPERSEDED_ENV_VERSION_SETTING,
+  FenixError,
   clearFenixFrontendDetectionCache,
   detectFenixFrontendVersion,
   getFenixFrontendVersion,
+  isExplicitFenixVersionRejection,
   loginFenix,
   promoteFenixFrontendVersion
 } from './fenix.js';
@@ -74,26 +76,32 @@ test('FENIX_FRONTEND_VERSION do ambiente é a versão inicial enviada no login',
       return new Response('not found', { status: 404 });
     };
     await withFetch(fakeFetch, async () => {
-      const result = await loginFenix('fixture@example.invalid', 'not-a-real-password', 'fixture-captcha');
+      const result = await loginFenix('fixture@example.invalid', 'synthetic-input-42', 'fixture-captcha');
       assert.equal(result?.user.id, 17);
     });
     assert.deepEqual(sentVersions, ['2.19.3']);
   });
 });
 
-test('rejeição explícita substitui versão do ambiente, persiste no SQLite e vale após limpar o cache', async () => {
+test('rejeição de versão exige um novo token hCaptcha antes do próximo login', async () => {
   await withVersionState('2.19.3', async () => {
     const sentVersions: string[] = [];
+    const sentCaptchaTokens: string[] = [];
+    const usedCaptchaTokens = new Set<string>();
     let bundleRequests = 0;
     const fakeFetch: typeof fetch = async (input, init) => {
       const url = requestUrl(input);
       if (url.pathname === '/api/v1/csrf-cookie') return new Response(null, { status: 204 });
       if (url.pathname === '/api/v1/authenticate') {
-        const version = String(JSON.parse(String(init?.body)).version);
-        sentVersions.push(version);
-        return sentVersions.length === 1
-          ? jsonResponse({ errors: { version: ['Versão desatualizada'] } }, 426)
-          : jsonResponse({ user: { id: 23 } }, 200);
+        const body = JSON.parse(String(init?.body)) as { version: string; hcaptcha_token: string };
+        sentVersions.push(body.version);
+        sentCaptchaTokens.push(body.hcaptcha_token);
+        if (usedCaptchaTokens.has(body.hcaptcha_token)) {
+          return jsonResponse({ message: 'already-seen-response' }, 401);
+        }
+        usedCaptchaTokens.add(body.hcaptcha_token);
+        if (body.version === '2.19.3') return jsonResponse({ errors: { version: ['Versão desatualizada'] } }, 426);
+        return jsonResponse({ user: { id: 23 } }, 200);
       }
       if (url.pathname === '/') return new Response(BUNDLE_INDEX, { status: 200, headers: { 'content-type': 'text/html' } });
       if (url.pathname === '/js/app.a1b2c3d4.js') {
@@ -103,10 +111,15 @@ test('rejeição explícita substitui versão do ambiente, persiste no SQLite e 
       return new Response('not found', { status: 404 });
     };
     await withFetch(fakeFetch, async () => {
-      const result = await loginFenix('fixture@example.invalid', 'fixture-password', 'fixture-captcha');
+      await assert.rejects(
+        loginFenix('fixture@example.invalid', 'synthetic-input-42', 'single-use-captcha-1'),
+        (error) => error instanceof FenixError && error.status === 428
+      );
+      const result = await loginFenix('fixture@example.invalid', 'synthetic-input-42', 'single-use-captcha-2');
       assert.equal(result?.user.id, 23);
     });
     assert.deepEqual(sentVersions, ['2.19.3', '2.20.0']);
+    assert.deepEqual(sentCaptchaTokens, ['single-use-captcha-1', 'single-use-captcha-2']);
     assert.equal(bundleRequests, 1);
     assert.equal(getSetting(FENIX_SUPERSEDED_ENV_VERSION_SETTING), '2.19.3');
     assert.equal(getSetting(FENIX_DETECTED_VERSION_SETTING), '2.20.0');
@@ -131,7 +144,7 @@ test('falhas transitórias não consultam bundle nem marcam a versão do ambient
         return new Response(BUNDLE_INDEX, { status: 200 });
       };
       await withFetch(fakeFetch, async () => {
-        const result = await loginFenix('fixture@example.invalid', 'fixture-password', 'fixture-captcha');
+        const result = await loginFenix('fixture@example.invalid', 'synthetic-input-42', 'fixture-captcha');
         assert.equal(result, undefined);
       });
       assert.equal(bundleRequests, 0, 'HTTP ' + status + ' não deve consultar o bundle');
@@ -149,7 +162,7 @@ test('falhas transitórias não consultam bundle nem marcam a versão do ambient
     };
     await withFetch(timeoutFetch, async () => {
       await assert.rejects(
-        loginFenix('fixture@example.invalid', 'fixture-password', 'fixture-captcha'),
+        loginFenix('fixture@example.invalid', 'synthetic-input-42', 'fixture-captcha'),
         /timeout de fixture/
       );
     });
@@ -158,27 +171,56 @@ test('falhas transitórias não consultam bundle nem marcam a versão do ambient
   });
 });
 
-test('401 de credencial com bundle na mesma versão não substitui a versão do ambiente', async () => {
+test('classificador exige evidência específica de rejeição de versão', () => {
+  assert.equal(isExplicitFenixVersionRejection(401, { message: 'Versão desatualizada' }), true);
+  assert.equal(isExplicitFenixVersionRejection(401, { errors: { version: ['Versão desatualizada'] } }), true);
+  assert.equal(isExplicitFenixVersionRejection(401, {
+    message: 'Credenciais inválidas',
+    metadata: { version: '2.20.0' }
+  }), false);
+  assert.equal(isExplicitFenixVersionRejection(401, { message: 'Atualize sua senha' }), false);
+});
+
+async function assertCredential401DoesNotPromoteBundle(body: unknown) {
   await withVersionState('2.19.3', async () => {
     const sentVersions: string[] = [];
+    let bundleRequests = 0;
     const fakeFetch: typeof fetch = async (input, init) => {
       const url = requestUrl(input);
       if (url.pathname === '/api/v1/csrf-cookie') return new Response(null, { status: 204 });
       if (url.pathname === '/api/v1/authenticate') {
         sentVersions.push(String(JSON.parse(String(init?.body)).version));
-        return jsonResponse({ message: 'Credenciais inválidas' }, 401);
+        return jsonResponse(body, 401);
       }
-      if (url.pathname === '/') return new Response(BUNDLE_INDEX, { status: 200, headers: { 'content-type': 'text/html' } });
-      if (url.pathname === '/js/app.a1b2c3d4.js') return bundleResponse('2.19.3');
+      if (url.pathname === '/') {
+        bundleRequests += 1;
+        return new Response(BUNDLE_INDEX, { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      if (url.pathname === '/js/app.a1b2c3d4.js') {
+        bundleRequests += 1;
+        return bundleResponse('2.20.0');
+      }
       return new Response('not found', { status: 404 });
     };
     await withFetch(fakeFetch, async () => {
-      assert.equal(await loginFenix('fixture@example.invalid', 'wrong-password', 'fixture-captcha'), undefined);
+      assert.equal(await loginFenix('fixture@example.invalid', 'synthetic-input-42', 'fixture-captcha'), undefined);
     });
     assert.deepEqual(sentVersions, ['2.19.3']);
+    assert.equal(bundleRequests, 0, 'credencial inválida não deve consultar nem promover uma versão nova');
     assert.equal(getSetting(FENIX_SUPERSEDED_ENV_VERSION_SETTING), undefined);
     assert.equal(getFenixFrontendVersion(), '2.19.3');
   });
+}
+
+test('401 de credencial ignora metadado incidental de versão', async () => {
+  await assertCredential401DoesNotPromoteBundle({
+    message: 'Credenciais inválidas',
+    metadata: { version: '2.20.0' }
+  });
+});
+
+test('401 de credencial ignora mensagem de atualização de senha', async () => {
+  await assertCredential401DoesNotPromoteBundle({ message: 'Atualize sua senha' });
 });
 
 test('falha ou downgrade do bundle preserva a última versão válida e respeita cooldown', async () => {
@@ -278,7 +320,7 @@ test('login recusa bundle HTTP 200 sem versão, preserva a versão válida e apl
     };
 
     await withFetch(fakeFetch, async () => {
-      assert.equal(await loginFenix('fixture@example.invalid', 'fixture-password', 'fixture-captcha'), undefined);
+      assert.equal(await loginFenix('fixture@example.invalid', 'synthetic-input-42', 'fixture-captcha'), undefined);
     });
 
     assert.equal(indexRequests, 1, 'a rejeição elegível consulta o índice HTTP 200');

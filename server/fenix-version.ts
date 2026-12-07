@@ -231,17 +231,19 @@ export async function detectFenixFrontendVersion(
 }
 
 const ELIGIBLE_REJECTION_STATUSES = new Set([400, 401, 403, 409, 412, 422, 426]);
-const VERSION_MESSAGE_PATTERN = /version|vers[aã]o|atualiz|desatualiz|outdated|upgrade/i;
+const VERSION_REJECTION_MESSAGE_PATTERN = /^(?:(?:the )?(?:client )?version(?: is)? (?:outdated|out of date|unsupported|not supported|invalid|mismatch|rejected|incompatible)|(?:outdated|out of date|unsupported|not supported|invalid|mismatch|rejected|incompatible) (?:client )?version|(?:a )?vers[aã]o(?: do cliente| do aplicativo)? (?:est[aá] )?(?:desatualizad[oa]|n[aã]o suportad[oa]|inv[aá]lid[oa]|incompat[ií]vel|rejeitad[oa]|divergente))\.?$/i;
 
 export function isExplicitFenixVersionRejection(status: number, body: unknown): boolean {
   if (!ELIGIBLE_REJECTION_STATUSES.has(status)) return false;
   if (status === 426) return true;
-  if (body && typeof body === 'object' && !Array.isArray(body)) {
-    const errors = (body as Record<string, unknown>).errors;
-    if (errors && typeof errors === 'object' && Object.prototype.hasOwnProperty.call(errors, 'version')) return true;
-  }
-  const message = typeof body === 'string' ? body : JSON.stringify(body ?? '');
-  return VERSION_MESSAGE_PATTERN.test(message);
+  if (typeof body === 'string') return VERSION_REJECTION_MESSAGE_PATTERN.test(body.trim());
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const responseBody = body as Record<string, unknown>;
+  const errors = responseBody.errors;
+  if (errors && typeof errors === 'object' && !Array.isArray(errors) &&
+      Object.prototype.hasOwnProperty.call(errors, 'version')) return true;
+  const message = responseBody.message;
+  return typeof message === 'string' && VERSION_REJECTION_MESSAGE_PATTERN.test(message.trim());
 }
 
 export function promoteFenixFrontendVersion(usedVersion: string, detectedVersion: string, bundleHash: string | null): boolean {
