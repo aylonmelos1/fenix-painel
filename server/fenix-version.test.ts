@@ -8,6 +8,7 @@ import {
   clearFenixFrontendDetectionCache,
   detectFenixFrontendVersion,
   getFenixFrontendVersion,
+  isExplicitFenixVersionRejection,
   loginFenix,
   promoteFenixFrontendVersion
 } from './fenix.js';
@@ -170,7 +171,17 @@ test('falhas transitórias não consultam bundle nem marcam a versão do ambient
   });
 });
 
-test('401 de credencial preserva a resposta mesmo com bundle mais novo', async () => {
+test('classificador exige evidência específica de rejeição de versão', () => {
+  assert.equal(isExplicitFenixVersionRejection(401, { message: 'Versão desatualizada' }), true);
+  assert.equal(isExplicitFenixVersionRejection(401, { errors: { version: ['Versão desatualizada'] } }), true);
+  assert.equal(isExplicitFenixVersionRejection(401, {
+    message: 'Credenciais inválidas',
+    metadata: { version: '2.20.0' }
+  }), false);
+  assert.equal(isExplicitFenixVersionRejection(401, { message: 'Atualize sua senha' }), false);
+});
+
+async function assertCredential401DoesNotPromoteBundle(body: unknown) {
   await withVersionState('2.19.3', async () => {
     const sentVersions: string[] = [];
     let bundleRequests = 0;
@@ -179,7 +190,7 @@ test('401 de credencial preserva a resposta mesmo com bundle mais novo', async (
       if (url.pathname === '/api/v1/csrf-cookie') return new Response(null, { status: 204 });
       if (url.pathname === '/api/v1/authenticate') {
         sentVersions.push(String(JSON.parse(String(init?.body)).version));
-        return jsonResponse({ message: 'Credenciais inválidas' }, 401);
+        return jsonResponse(body, 401);
       }
       if (url.pathname === '/') {
         bundleRequests += 1;
@@ -199,6 +210,17 @@ test('401 de credencial preserva a resposta mesmo com bundle mais novo', async (
     assert.equal(getSetting(FENIX_SUPERSEDED_ENV_VERSION_SETTING), undefined);
     assert.equal(getFenixFrontendVersion(), '2.19.3');
   });
+}
+
+test('401 de credencial ignora metadado incidental de versão', async () => {
+  await assertCredential401DoesNotPromoteBundle({
+    message: 'Credenciais inválidas',
+    metadata: { version: '2.20.0' }
+  });
+});
+
+test('401 de credencial ignora mensagem de atualização de senha', async () => {
+  await assertCredential401DoesNotPromoteBundle({ message: 'Atualize sua senha' });
 });
 
 test('falha ou downgrade do bundle preserva a última versão válida e respeita cooldown', async () => {

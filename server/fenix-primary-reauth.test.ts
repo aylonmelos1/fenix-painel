@@ -61,7 +61,7 @@ globalThis.fetch = async (input, init = {}) => {
     }
     const user = accounts.get(String(body.email || ''));
     if (!user || body.password !== user.password || body.hcaptcha_token !== 'test-captcha') {
-      return json({ message: 'Credenciais inválidas' }, 401);
+      return json({ message: 'Atualize sua senha', metadata: { version: '2.20.0' } }, 401);
     }
     const token = 'sess-' + Math.random().toString(36).slice(2);
     sessions.set(token, user);
