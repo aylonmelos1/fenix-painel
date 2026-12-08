@@ -37,6 +37,7 @@ const accounts = new Map([
 ]);
 const sessions = new Map();
 const diagnosticAttempts = new Map();
+const diagnosticCaptchaTokens = [];
 
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -60,6 +61,10 @@ globalThis.fetch = async (input, init = {}) => {
     if (body.email === 'diagnostic@example.test') {
       const attempt = (diagnosticAttempts.get(body.email) || 0) + 1;
       diagnosticAttempts.set(body.email, attempt);
+      diagnosticCaptchaTokens.push(body.hcaptcha_token);
+      if (attempt === 2) {
+        process.stdout.write('synthetic-retry-token-equal=' + (diagnosticCaptchaTokens[0] === body.hcaptcha_token) + String.fromCharCode(10));
+      }
       const message = attempt === 1 ? 'Client version outdated raw-response-marker' : 'retry-response-marker';
       return json({ message }, 401);
     }
@@ -174,6 +179,7 @@ globalThis.fetch = async (input, init = {}) => {
     };
   });
   assert.equal(traceEvents.length, 5);
+  assert.ok(serverOutput.includes('synthetic-retry-token-equal=true'));
   assert.deepEqual(traceEvents.map(({ operation, endpoint, method, status, errorType, retry }) => ({
     operation, endpoint, method, status, errorType, retry
   })), [
