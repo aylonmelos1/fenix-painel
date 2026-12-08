@@ -158,7 +158,7 @@ globalThis.fetch = async (input, init = {}) => {
   for (let attempt = 0; attempt < 80 && serverOutput.split(tracePrefix).length - 1 < 5; attempt++) {
     await wait(10);
   }
-  const traceLines = serverOutput.split(/\\r?\\n/).filter((line) => line.includes(tracePrefix));
+  const traceLines = serverOutput.split('\n').filter((line) => line.includes(tracePrefix));
   const traceEvents = traceLines.map((line) => {
     const marker = line.indexOf(tracePrefix);
     return JSON.parse(line.slice(marker + tracePrefix.length)) as {
