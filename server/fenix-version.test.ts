@@ -132,7 +132,7 @@ test('rejeição de versão exige um novo token hCaptcha antes do próximo login
     ]);
     assert.equal(new Set(traceEvents.map((event) => event.correlationId)).size, 1);
     assert.deepEqual(Object.keys(traceEvents[0] ?? {}).sort(), [
-      'correlationId', 'durationMs', 'errorType', 'operation', 'retry', 'status', 'timestamp'
+      'correlationId', 'durationMs', 'endpoint', 'errorType', 'method', 'operation', 'retry', 'status', 'timestamp'
     ]);
     assert.ok(traceEvents.every((event) => Number.isInteger(event.durationMs) && event.durationMs >= 0));
     assert.ok(traceEvents.every((event) => event.timestamp.endsWith('Z')));
