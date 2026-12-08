@@ -111,6 +111,7 @@ globalThis.fetch = async (input, init = {}) => {
       FENIX_BASE_URL: 'https://fenix.cbm.ba.gov.br',
       FENIX_PROXY_TOKEN: '',
       FENIX_FRONTEND_VERSION: '2.19.3',
+      FENIX_AUTH_DIAGNOSTICS: '1',
       NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${mockModule}`].filter(Boolean).join(' ')
     },
     stdio: ['ignore', 'pipe', 'pipe']
@@ -202,6 +203,46 @@ globalThis.fetch = async (input, init = {}) => {
   assert.equal(versionRejectedLogin.status, 428);
   const versionRejectedBody = await versionRejectedLogin.json() as { error: string };
   assert.match(versionRejectedBody.error, /hCaptcha/);
+  await wait(25);
+  assert.ok(serverOutput.includes('fenix_auth_diagnostic'));
+  const tracePrefix = 'fenix_auth_diagnostic ';
+  const traceEvents = serverOutput.split(/\r?\n/).flatMap((line) => {
+    const marker = line.indexOf(tracePrefix);
+    if (marker < 0) return [];
+    return [JSON.parse(line.slice(marker + tracePrefix.length)) as {
+      timestamp: string;
+      correlationId: string;
+      operation: string;
+      endpoint: string;
+      method: 'GET' | 'POST';
+      status: number | null;
+      errorType: string | null;
+      retry: boolean;
+      durationMs: number;
+    }];
+  });
+  assert.equal(traceEvents.length, 6);
+  assert.deepEqual(traceEvents.map(({ operation, endpoint, method, status, errorType, retry }) => ({ operation, endpoint, method, status, errorType, retry })), [
+    { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, retry: false },
+    { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 401, errorType: 'http_error', retry: false },
+    { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, retry: false },
+    { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 426, errorType: 'http_error', retry: false },
+    { operation: 'frontend-index', endpoint: '/', method: 'GET', status: 200, errorType: null, retry: false },
+    { operation: 'frontend-bundle', endpoint: '/js/app/[bundle].js', method: 'GET', status: 200, errorType: null, retry: false }
+  ]);
+  assert.equal(new Set(traceEvents.map((event) => event.correlationId)).size, 2);
+  assert.ok(traceEvents.every((event) => Number.isInteger(event.durationMs) && event.durationMs >= 0));
+  assert.ok(traceEvents.every((event) => event.timestamp.endsWith('Z')));
+  assert.ok(traceEvents.every((event) => Object.keys(event).sort().join(',') ===
+    'correlationId,durationMs,endpoint,errorType,method,operation,retry,status,timestamp'));
+  assert.ok(!JSON.stringify(traceEvents).includes('wrong-password'));
+  assert.ok(!JSON.stringify(traceEvents).includes('synthetic-password'));
+  assert.ok(!JSON.stringify(traceEvents).includes('test-captcha'));
+  assert.ok(!serverOutput.includes('invalid@example.test'));
+  assert.ok(!serverOutput.includes('versao@example.test'));
+  assert.ok(!serverOutput.includes('wrong-password'));
+  assert.ok(!serverOutput.includes('synthetic-password'));
+  assert.ok(!serverOutput.includes('test-captcha'));
 
   // 2. Verificar GET /api/fenix-session/status -> deve retornar status: 'expired'
   const statusRes1 = await fetch(`${baseUrl}/api/fenix-session/status`, { headers: authHeader });

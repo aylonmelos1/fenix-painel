@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import type { FenixAuthTraceEvent } from './fenix-auth-trace.js';
 import {
   FENIX_DETECTED_VERSION_SETTING,
   FENIX_SUPERSEDED_ENV_VERSION_SETTING,
@@ -87,6 +88,7 @@ test('rejeição de versão exige um novo token hCaptcha antes do próximo login
   await withVersionState('2.19.3', async () => {
     const sentVersions: string[] = [];
     const sentCaptchaTokens: string[] = [];
+    const traceEvents: FenixAuthTraceEvent[] = [];
     const usedCaptchaTokens = new Set<string>();
     let bundleRequests = 0;
     const fakeFetch: typeof fetch = async (input, init) => {
@@ -112,7 +114,9 @@ test('rejeição de versão exige um novo token hCaptcha antes do próximo login
     };
     await withFetch(fakeFetch, async () => {
       await assert.rejects(
-        loginFenix('fixture@example.invalid', 'synthetic-input-42', 'single-use-captcha-1'),
+        loginFenix('fixture@example.invalid', 'synthetic-input-42', 'single-use-captcha-1', undefined, undefined, undefined, {
+          onEvent: (event) => traceEvents.push(event)
+        }),
         (error) => error instanceof FenixError && error.status === 428
       );
       const result = await loginFenix('fixture@example.invalid', 'synthetic-input-42', 'single-use-captcha-2');
@@ -120,6 +124,20 @@ test('rejeição de versão exige um novo token hCaptcha antes do próximo login
     });
     assert.deepEqual(sentVersions, ['2.19.3', '2.20.0']);
     assert.deepEqual(sentCaptchaTokens, ['single-use-captcha-1', 'single-use-captcha-2']);
+    assert.deepEqual(traceEvents.map(({ operation, endpoint, method, status, errorType, retry }) => ({ operation, endpoint, method, status, errorType, retry })), [
+      { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, retry: false },
+      { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 426, errorType: 'http_error', retry: false },
+      { operation: 'frontend-index', endpoint: '/', method: 'GET', status: 200, errorType: null, retry: false },
+      { operation: 'frontend-bundle', endpoint: '/js/app/[bundle].js', method: 'GET', status: 200, errorType: null, retry: false }
+    ]);
+    assert.equal(new Set(traceEvents.map((event) => event.correlationId)).size, 1);
+    assert.deepEqual(Object.keys(traceEvents[0] ?? {}).sort(), [
+      'correlationId', 'durationMs', 'errorType', 'operation', 'retry', 'status', 'timestamp'
+    ]);
+    assert.ok(traceEvents.every((event) => Number.isInteger(event.durationMs) && event.durationMs >= 0));
+    assert.ok(traceEvents.every((event) => event.timestamp.endsWith('Z')));
+    assert.ok(!JSON.stringify(traceEvents).includes('synthetic-input-42'));
+    assert.ok(!JSON.stringify(traceEvents).includes('single-use-captcha-1'));
     assert.equal(bundleRequests, 1);
     assert.equal(getSetting(FENIX_SUPERSEDED_ENV_VERSION_SETTING), '2.19.3');
     assert.equal(getSetting(FENIX_DETECTED_VERSION_SETTING), '2.20.0');
