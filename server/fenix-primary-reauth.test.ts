@@ -295,4 +295,5 @@ globalThis.fetch = async (input, init = {}) => {
   assert.equal(userRow.fenix_session_expired, 0);
   assert.equal(userRow.last_fenix_auth_error, null);
   assert.ok(userRow.session_ciphertext.length > 20);
+  assert.equal(serverOutput.split(tracePrefix).length - 1, 6, 'diagnostics remain limited to /api/auth/login');
 });
