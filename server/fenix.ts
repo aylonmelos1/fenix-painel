@@ -1,4 +1,5 @@
 import { randomUUID, randomBytes } from 'node:crypto';
+import { classifyFenixAuthError, createFenixAuthTrace, type FenixAuthTrace, type FenixAuthTraceErrorType, type FenixAuthTraceEvent, type FenixAuthTraceOperation } from './fenix-auth-trace.js';
 import { CookieJar } from 'tough-cookie';
 import { db, getSetting, seal, unseal } from './store.js';
 import { FENIX_FALLBACK_FRONTEND_VERSION, compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver, promoteFenixFrontendVersion } from './fenix-version.js';
@@ -73,16 +74,43 @@ export function getFenixRequestQueueState() {
   return { queued: fenixRequestQueueDepth, recentCount, limitPerMinute: FENIX_REQUESTS_PER_MINUTE };
 }
 
-async function fetchBounded(url: URL, init: RequestInit, limit = 1_000_000) {
+type FenixAuthTraceRequest = {
+  trace: FenixAuthTrace;
+  operation: FenixAuthTraceOperation;
+  retry: boolean;
+};
+
+async function fetchBounded(url: URL, init: RequestInit, limit = 1_000_000, traceRequest?: FenixAuthTraceRequest) {
   if (url.origin === FENIX_ORIGIN) await acquireFenixRequestSlot();
   const headers = new Headers(init.headers);
   if (FENIX_PROXY_TOKEN && url.origin === FENIX_ORIGIN) headers.set('X-Fenix-MCP-Proxy-Key', FENIX_PROXY_TOKEN);
-  const response = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'manual' });
-  const text = await response.text();
-  if (Buffer.byteLength(text) > limit) throw new FenixError('A resposta do Fênix excedeu o limite aceito.', response.status);
-  let body: unknown = null;
-  try { body = text ? JSON.parse(text) : null; } catch { body = text.slice(0, 200); }
-  return { response, body };
+  const startedAt = Date.now();
+  let status: number | null = null;
+  let errorType: FenixAuthTraceErrorType | null = null;
+  try {
+    const response = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'manual' });
+    status = response.status;
+    const text = await response.text();
+    if (Buffer.byteLength(text) > limit) {
+      errorType = 'response_limit';
+      throw new FenixError('A resposta do Fênix excedeu o limite aceito.', response.status);
+    }
+    let body: unknown = null;
+    try { body = text ? JSON.parse(text) : null; } catch { body = text.slice(0, 200); }
+    if (!response.ok) errorType = 'http_error';
+    return { response, body };
+  } catch (error) {
+    if (!errorType) errorType = status === null ? classifyFenixAuthError(error) : 'response_error';
+    throw error;
+  } finally {
+    traceRequest?.trace.record({
+      operation: traceRequest.operation,
+      status,
+      errorType,
+      retry: traceRequest.retry,
+      startedAt
+    });
+  }
 }
 
 async function storeCookies(response: Response, url: string, jar: CookieJar) {
@@ -135,15 +163,19 @@ export async function loginFenix(
   hcaptchaToken: string,
   onProgress?: (stage: number) => void,
   onRejected?: (upstreamStatus: number, responseOk: boolean) => void,
-  versionOverride?: string
+  versionOverride?: string,
+  diagnostics?: { enabled?: boolean; onEvent?: (event: FenixAuthTraceEvent) => void }
 ) {
   if (!email || !password || !hcaptchaToken) throw new FenixError('Informe usuário, senha e conclua o hCaptcha.');
+  const authTrace = diagnostics?.enabled || diagnostics?.onEvent
+    ? createFenixAuthTrace(diagnostics.onEvent)
+    : undefined;
   onProgress?.(0);
   const jar = new CookieJar();
   const csrfUrl = new URL('/api/v1/csrf-cookie', FENIX_ORIGIN);
   const csrf = await fetchBounded(csrfUrl, {
     method: 'GET', headers: { Accept: 'application/json', Origin: FENIX_ORIGIN, Referer: FENIX_ORIGIN + '/' }
-  });
+  }, 1_000_000, authTrace ? { trace: authTrace, operation: 'csrf-cookie', retry: false } : undefined);
   await storeCookies(csrf.response, csrfUrl.toString(), jar);
   if (!csrf.response.ok && csrf.response.status !== 204) throw new FenixError('Não foi possível iniciar uma sessão no Fênix.', csrf.response.status);
   onProgress?.(1);
@@ -159,22 +191,22 @@ export async function loginFenix(
   onProgress?.(3);
 
   const frontendVersion = isValidSemver(versionOverride) ? versionOverride.trim() : getFenixFrontendVersion();
-  const postLogin = async (version: string) => {
+  const postLogin = async (version: string, retry: boolean) => {
     const result = await fetchBounded(loginUrl, {
       method: 'POST', headers,
       body: JSON.stringify({ email, password, version, hcaptcha_token: hcaptchaToken })
-    });
+    }, 1_000_000, authTrace ? { trace: authTrace, operation: 'authenticate', retry } : undefined);
     await storeCookies(result.response, loginUrl.toString(), jar);
     return result;
   };
 
-  let result = await postLogin(frontendVersion);
+  let result = await postLogin(frontendVersion, false);
   let payload = result.body as any;
   let user = payload?.user ?? payload?.data?.user;
   const status = result.response.status;
   if ((!result.response.ok || !user?.id) && [400, 401, 403, 409, 412, 422, 426].includes(status)) {
     const explicitRejection = isExplicitFenixVersionRejection(status, payload);
-    const detected = await detectFenixFrontendVersion({ forceRefresh: true });
+    const detected = await detectFenixFrontendVersion({ forceRefresh: true, authTrace });
     const differentOrNewer = explicitRejection
       ? detected.version !== frontendVersion
       : compareSemver(detected.version, frontendVersion) > 0;
@@ -182,7 +214,7 @@ export async function loginFenix(
         compareSemver(detected.version, FENIX_FALLBACK_FRONTEND_VERSION) >= 0 &&
         compareSemver(detected.version, frontendVersion) >= 0 && differentOrNewer &&
         promoteFenixFrontendVersion(frontendVersion, detected.version, detected.bundleHash)) {
-      result = await postLogin(detected.version);
+      result = await postLogin(detected.version, true);
       payload = result.body as any;
       user = payload?.user ?? payload?.data?.user;
     }

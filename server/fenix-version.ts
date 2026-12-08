@@ -1,4 +1,5 @@
 import { db, getSetting, setSetting } from './store.js';
+import { classifyFenixAuthError, type FenixAuthTrace, type FenixAuthTraceErrorType } from './fenix-auth-trace.js';
 
 export const FENIX_FALLBACK_FRONTEND_VERSION = '2.19.2';
 export const FENIX_DETECTED_VERSION_SETTING = 'fenix_detected_frontend_version';
@@ -23,7 +24,36 @@ let inflightDetectionPromise: Promise<DetectionResult> | null = null;
 export type FenixFrontendDetectionOptions = {
   forceRefresh?: boolean;
   fetchImpl?: typeof fetch;
+  authTrace?: FenixAuthTrace;
 };
+
+async function fetchVersionResource(
+  fetchFn: typeof fetch,
+  url: URL,
+  init: RequestInit,
+  maxBytes: number,
+  operation: 'frontend-index' | 'frontend-bundle',
+  authTrace?: FenixAuthTrace
+): Promise<{ response: Response; text: string }> {
+  const startedAt = Date.now();
+  let status: number | null = null;
+  let errorType: FenixAuthTraceErrorType | null = null;
+  try {
+    const response = await fetchFn(url, init);
+    status = response.status;
+    if (!response.ok) {
+      errorType = 'http_error';
+      return { response, text: '' };
+    }
+    const text = await readBoundedResponseText(response, maxBytes);
+    return { response, text };
+  } catch (error) {
+    if (!errorType) errorType = status === null ? classifyFenixAuthError(error) : 'response_error';
+    throw error;
+  } finally {
+    authTrace?.record({ operation, status, errorType, retry: false, startedAt });
+  }
+}
 
 export function isValidSemver(value: string | null | undefined): value is string {
   return typeof value === 'string' && SEMVER_PATTERN.test(value.trim());
@@ -183,12 +213,13 @@ export async function detectFenixFrontendVersion(
         return headers;
       };
       const indexUrl = new URL('/', origin);
-      const indexResponse = await fetchFn(indexUrl, {
+      const indexResult = await fetchVersionResource(fetchFn, indexUrl, {
         method: 'GET', headers: headersFor(indexUrl, 'text/html,application/xhtml+xml,application/json;q=0.9'),
         signal: AbortSignal.timeout(BUNDLE_FETCH_TIMEOUT_MS), redirect: 'manual'
-      });
+      }, INDEX_MAX_BYTES, 'frontend-index', options.authTrace);
+      const indexResponse = indexResult.response;
       if (!indexResponse.ok) throw new Error('Índice público indisponível.');
-      const indexText = await readBoundedResponseText(indexResponse, INDEX_MAX_BYTES);
+      const indexText = indexResult.text;
       let version: string | null = null;
       let bundleHash: string | null = null;
       if ((indexResponse.headers?.get?.('content-type') || '').toLowerCase().includes('application/json')) {
@@ -200,12 +231,13 @@ export async function detectFenixFrontendVersion(
         if (!bundleHash) throw new Error('Bundle ausente ou ambíguo no índice.');
         const bundleUrl = new URL('/js/app.' + bundleHash + '.js', origin);
         if (bundleUrl.origin !== origin) throw new Error('Origem do bundle não autorizada.');
-        const bundleResponse = await fetchFn(bundleUrl, {
+        const bundleResult = await fetchVersionResource(fetchFn, bundleUrl, {
           method: 'GET', headers: headersFor(bundleUrl, 'application/javascript,text/javascript,*/*;q=0.8'),
           signal: AbortSignal.timeout(BUNDLE_FETCH_TIMEOUT_MS), redirect: 'manual'
-        });
+        }, BUNDLE_MAX_BYTES, 'frontend-bundle', options.authTrace);
+        const bundleResponse = bundleResult.response;
         if (!bundleResponse.ok) throw new Error('Bundle público indisponível.');
-        version = extractBundleVersion(await readBoundedResponseText(bundleResponse, BUNDLE_MAX_BYTES));
+        version = extractBundleVersion(bundleResult.text);
       }
       if (!isValidSemver(version) || compareSemver(version, FENIX_FALLBACK_FRONTEND_VERSION) < 0) {
         throw new Error('Versão do bundle inválida ou abaixo do fallback.');

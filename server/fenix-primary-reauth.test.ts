@@ -29,13 +29,14 @@ test('fenix primary account reauthentication lifecycle (same account OK, differe
   const baseUrl = `http://127.0.0.1:${port}`;
 
   const mockSource = `
-const origin = 'https://fenix.cbm.ba.gov.br';
+const origin = 'https://fenix-proxy.example.test';
 const originalFetch = globalThis.fetch.bind(globalThis);
 const accounts = new Map([
   ['principal@example.test', { id: '14574', password: 'senha-correta', name: 'Empresa Principal Ltda' }],
   ['outra@example.test', { id: '99999', password: 'senha-outra', name: 'Outra Empresa Ltda' }]
 ]);
 const sessions = new Map();
+const diagnosticAttempts = new Map();
 
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -56,6 +57,12 @@ globalThis.fetch = async (input, init = {}) => {
 
   if (url.pathname === '/api/v1/authenticate' && method === 'POST') {
     const body = JSON.parse(String(init.body || '{}'));
+    if (body.email === 'diagnostic@example.test') {
+      const attempt = (diagnosticAttempts.get(body.email) || 0) + 1;
+      diagnosticAttempts.set(body.email, attempt);
+      const message = attempt === 1 ? 'Client version outdated raw-response-marker' : 'retry-response-marker';
+      return json({ message }, 401);
+    }
     const user = accounts.get(String(body.email || ''));
     if (!user || body.password !== user.password || body.hcaptcha_token !== 'test-captcha') {
       return json({ message: 'Credenciais inválidas' }, 401);
@@ -65,6 +72,14 @@ globalThis.fetch = async (input, init = {}) => {
     return json({ user: { id: user.id, name: user.name, email: body.email } }, 200, {
       'set-cookie': 'fenix_cbmba_session=' + token + '; Path=/; Secure; HttpOnly; SameSite=Lax'
     });
+  }
+
+  if (url.pathname === '/' && method === 'GET') {
+    return new Response('<script src="/js/app.a1b2c3d4.js"></script>', { status: 200, headers: { 'content-type': 'text/html' } });
+  }
+
+  if (url.pathname === '/js/app.a1b2c3d4.js' && method === 'GET') {
+    return new Response('window.app={info:{version:"2.20.0"}};', { status: 200, headers: { 'content-type': 'application/javascript' } });
   }
 
   if (!account) return json({ message: 'Unauthenticated' }, 401);
@@ -93,8 +108,10 @@ globalThis.fetch = async (input, init = {}) => {
       ...process.env,
       PORT: String(port),
       NODE_ENV: 'test',
-      FENIX_BASE_URL: 'https://fenix.cbm.ba.gov.br',
-      FENIX_PROXY_TOKEN: '',
+      FENIX_BASE_URL: 'https://fenix-proxy.example.test',
+      FENIX_PROXY_TOKEN: 'synthetic-diagnostic-proxy-token',
+      FENIX_FRONTEND_VERSION: '2.19.3',
+      FENIX_AUTH_DIAGNOSTICS: '1',
       NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${mockModule}`].filter(Boolean).join(' ')
     },
     stdio: ['ignore', 'pipe', 'pipe']
@@ -125,6 +142,64 @@ globalThis.fetch = async (input, init = {}) => {
     await wait(100);
   }
   assert.ok(ready, `Servidor de teste não iniciou a tempo.\n${serverOutput}`);
+
+  const diagnosticLoginResponse = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'diagnostic@example.test',
+      password: 'synthetic-diagnostic-password',
+      hcaptchaToken: 'synthetic-diagnostic-captcha',
+      progressId: randomUUID()
+    })
+  });
+  assert.equal(diagnosticLoginResponse.status, 401);
+  const tracePrefix = 'fenix_auth_diagnostic ';
+  for (let attempt = 0; attempt < 80 && serverOutput.split(tracePrefix).length - 1 < 5; attempt++) {
+    await wait(10);
+  }
+  const traceLines = serverOutput.split(/\\r?\\n/).filter((line) => line.includes(tracePrefix));
+  const traceEvents = traceLines.map((line) => {
+    const marker = line.indexOf(tracePrefix);
+    return JSON.parse(line.slice(marker + tracePrefix.length)) as {
+      timestamp: string;
+      correlationId: string;
+      operation: string;
+      endpoint: string;
+      method: 'GET' | 'POST';
+      status: number | null;
+      errorType: string | null;
+      retry: boolean;
+      durationMs: number;
+    };
+  });
+  assert.equal(traceEvents.length, 5);
+  assert.deepEqual(traceEvents.map(({ operation, endpoint, method, status, errorType, retry }) => ({
+    operation, endpoint, method, status, errorType, retry
+  })), [
+    { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, retry: false },
+    { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 401, errorType: 'http_error', retry: false },
+    { operation: 'frontend-index', endpoint: '/', method: 'GET', status: 200, errorType: null, retry: false },
+    { operation: 'frontend-bundle', endpoint: '/js/app/[bundle].js', method: 'GET', status: 200, errorType: null, retry: false },
+    { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 401, errorType: 'http_error', retry: true }
+  ]);
+  assert.equal(new Set(traceEvents.map((event) => event.correlationId)).size, 1);
+  assert.ok(traceEvents.every((event) => Number.isInteger(event.durationMs) && event.durationMs >= 0));
+  assert.ok(traceEvents.every((event) => event.timestamp.endsWith('Z')));
+  assert.ok(traceEvents.every((event) => Object.keys(event).sort().join(',') ===
+    'correlationId,durationMs,endpoint,errorType,method,operation,retry,status,timestamp'));
+  const diagnosticJson = JSON.stringify(traceEvents);
+  for (const value of [
+    'diagnostic@example.test',
+    'synthetic-diagnostic-password',
+    'synthetic-diagnostic-captcha',
+    'synthetic-diagnostic-proxy-token',
+    'test-csrf-token',
+    'raw-response-marker',
+    'retry-response-marker'
+  ]) {
+    assert.equal(diagnosticJson.includes(value), false);
+  }
 
   panelDb = new Database(join(directory, 'data', 'fenix-painel.sqlite'));
   const encryptionKey = await readFile(join(directory, 'data', '.local-key'));
@@ -212,4 +287,5 @@ globalThis.fetch = async (input, init = {}) => {
   assert.equal(userRow.fenix_session_expired, 0);
   assert.equal(userRow.last_fenix_auth_error, null);
   assert.ok(userRow.session_ciphertext.length > 20);
+  assert.equal(serverOutput.split(tracePrefix).length - 1, 5);
 });

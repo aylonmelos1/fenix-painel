@@ -591,10 +591,11 @@ app.post('/api/auth/login', async (req, res) => {
   let syncWarning = false;
   try {
     let rejectedLogin: { upstreamStatus: number; responseOk: boolean } | undefined;
+    const authDiagnostics = process.env.FENIX_AUTH_DIAGNOSTICS === '1' ? { enabled: true } : undefined;
     const result = await loginFenix(email, password, hcaptchaToken, (stage) => updateProgress(stage), (upstreamStatus, responseOk) => {
       rejectedLogin = { upstreamStatus, responseOk };
       logger.warn('Fênix recusou a autenticação', { upstreamStatus, upstreamResponseOk: responseOk });
-    });
+    }, undefined, authDiagnostics);
     if (!result) {
       const upstreamStatus = rejectedLogin?.upstreamStatus;
       const rejectedCredentials = [400, 401, 403, 422].includes(upstreamStatus || 0);
