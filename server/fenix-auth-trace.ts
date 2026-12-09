@@ -66,16 +66,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const AUTH_VALIDATION_FIELDS = [
+  ['hcaptcha_token', 'captcha_rejection'],
+  ['captcha', 'captcha_rejection'],
+  ['email', 'credential_rejection'],
+  ['password', 'credential_rejection']
+] as const satisfies ReadonlyArray<readonly [string, Exclude<FenixAuthResponseCategory, 'unknown'>]>;
+
 export function classifyFenixAuthResponse(
   body: unknown,
   explicitVersionRejection: boolean
 ): FenixAuthResponseCategory {
-  if (explicitVersionRejection) return 'version_rejection';
-  if (!isRecord(body) || !isRecord(body.errors)) return 'unknown';
-  const hasCaptchaError = Object.hasOwn(body.errors, 'hcaptcha_token') || Object.hasOwn(body.errors, 'captcha');
-  const hasCredentialError = Object.hasOwn(body.errors, 'email') || Object.hasOwn(body.errors, 'password');
-  if (hasCaptchaError === hasCredentialError) return 'unknown';
-  return hasCaptchaError ? 'captcha_rejection' : 'credential_rejection';
+  if (!isRecord(body)) return explicitVersionRejection ? 'version_rejection' : 'unknown';
+  const records = [body, ...(isRecord(body.errors) ? [body.errors] : [])];
+  const categories = new Set<FenixAuthResponseCategory>();
+  if (explicitVersionRejection) categories.add('version_rejection');
+  for (const [field, category] of AUTH_VALIDATION_FIELDS) {
+    if (records.some((record) => Object.hasOwn(record, field))) categories.add(category);
+  }
+  if (categories.size !== 1) return 'unknown';
+  return categories.values().next().value ?? 'unknown';
 }
 
 export function createFenixAuthTrace(input: {

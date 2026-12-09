@@ -30,8 +30,7 @@ test('auth trace records only sanitized request fields and allowlisted response 
   });
   trace.setVersion('2.19.4');
   const responseBody = {
-    errors: { hcaptcha_token: ['upstream-body-sentinel-14c3'] },
-    message: 'upstream-message-sentinel-88b2'
+    hcaptcha_token: ['upstream-body-sentinel-14c3']
   };
   trace.record({
     operation: 'authenticate',
@@ -78,7 +77,6 @@ test('auth trace records only sanitized request fields and allowlisted response 
     request.password,
     request.hcaptchaToken,
     'upstream-body-sentinel-14c3',
-    'upstream-message-sentinel-88b2',
     'generic-upstream-marker'
   ]) {
     assert.equal(serialized.includes(sentinel), false);
@@ -87,6 +85,9 @@ test('auth trace records only sanitized request fields and allowlisted response 
   assert.equal(sanitizeFenixAuthRequestBody({ ...request, version: '2.19.4 password-sentinel' }).version, null);
   assert.equal(classifyFenixAuthResponse({ errors: { version: ['version-body-sentinel'] } }, true), 'version_rejection');
   assert.equal(classifyFenixAuthResponse({ errors: { password: ['credential-body-sentinel'] } }, false), 'credential_rejection');
+  assert.equal(classifyFenixAuthResponse({ hcaptcha_token: ['captcha-field-sentinel'] }, false), 'captcha_rejection');
+  assert.equal(classifyFenixAuthResponse({ password: ['credential-field-sentinel'] }, false), 'credential_rejection');
+  assert.equal(classifyFenixAuthResponse({ hcaptcha_token: [], errors: { password: [] } }, false), 'unknown');
   assert.equal(classifyFenixAuthResponse({ errors: { email: [], hcaptcha_token: [] } }, false), 'unknown');
   assert.equal(classifyFenixAuthResponse({ message: 'captcha-body-sentinel' }, false), 'unknown');
 

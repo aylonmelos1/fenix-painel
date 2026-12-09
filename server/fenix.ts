@@ -98,7 +98,7 @@ async function fetchBounded(url: URL, init: RequestInit, limit = 1_000_000, trac
     }
     let body: unknown = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = text.slice(0, 200); }
-    if (traceRequest?.operation === 'authenticate') {
+    if (traceRequest?.operation === 'authenticate' && !response.ok) {
       responseCategory = classifyFenixAuthResponse(body, isExplicitFenixVersionRejection(response.status, body));
     }
     if (!response.ok) errorType = 'http_error';
