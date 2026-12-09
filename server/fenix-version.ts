@@ -51,7 +51,7 @@ async function fetchVersionResource(
     if (!errorType) errorType = status === null ? classifyFenixAuthError(error) : 'response_error';
     throw error;
   } finally {
-    authTrace?.record({ operation, status, errorType, retry: false, startedAt });
+    authTrace?.record({ operation, status, errorType, responseCategory: 'unknown', retry: false, startedAt });
   }
 }
 

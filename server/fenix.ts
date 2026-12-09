@@ -1,5 +1,5 @@
 import { randomUUID, randomBytes } from 'node:crypto';
-import { classifyFenixAuthError, createFenixAuthTrace, type FenixAuthTrace, type FenixAuthTraceErrorType, type FenixAuthTraceEvent, type FenixAuthTraceOperation } from './fenix-auth-trace.js';
+import { classifyFenixAuthError, classifyFenixAuthResponse, createFenixAuthTrace, sanitizeFenixAuthRequestBody, type FenixAuthResponseCategory, type FenixAuthTrace, type FenixAuthTraceErrorType, type FenixAuthTraceEvent, type FenixAuthTraceOperation } from './fenix-auth-trace.js';
 import { CookieJar } from 'tough-cookie';
 import { db, getSetting, seal, unseal } from './store.js';
 import { FENIX_FALLBACK_FRONTEND_VERSION, compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver, promoteFenixFrontendVersion } from './fenix-version.js';
@@ -87,6 +87,7 @@ async function fetchBounded(url: URL, init: RequestInit, limit = 1_000_000, trac
   const startedAt = Date.now();
   let status: number | null = null;
   let errorType: FenixAuthTraceErrorType | null = null;
+  let responseCategory: FenixAuthResponseCategory = 'unknown';
   try {
     const response = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'manual' });
     status = response.status;
@@ -97,6 +98,9 @@ async function fetchBounded(url: URL, init: RequestInit, limit = 1_000_000, trac
     }
     let body: unknown = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = text.slice(0, 200); }
+    if (traceRequest?.operation === 'authenticate') {
+      responseCategory = classifyFenixAuthResponse(body, isExplicitFenixVersionRejection(response.status, body));
+    }
     if (!response.ok) errorType = 'http_error';
     return { response, body };
   } catch (error) {
@@ -107,6 +111,7 @@ async function fetchBounded(url: URL, init: RequestInit, limit = 1_000_000, trac
       operation: traceRequest.operation,
       status,
       errorType,
+      responseCategory,
       retry: traceRequest.retry,
       startedAt
     });
@@ -168,7 +173,10 @@ export async function loginFenix(
 ) {
   if (!email || !password || !hcaptchaToken) throw new FenixError('Informe usuário, senha e conclua o hCaptcha.');
   const authTrace = diagnostics?.enabled || diagnostics?.onEvent
-    ? createFenixAuthTrace(diagnostics.onEvent)
+    ? createFenixAuthTrace({
+        requestBody: sanitizeFenixAuthRequestBody({ email, password, hcaptchaToken, version: null }),
+        onEvent: diagnostics?.onEvent
+      })
     : undefined;
   onProgress?.(0);
   const jar = new CookieJar();
@@ -192,6 +200,7 @@ export async function loginFenix(
 
   const frontendVersion = isValidSemver(versionOverride) ? versionOverride.trim() : getFenixFrontendVersion();
   const postLogin = async (version: string, retry: boolean) => {
+    authTrace?.setVersion(version);
     const result = await fetchBounded(loginUrl, {
       method: 'POST', headers,
       body: JSON.stringify({ email, password, version, hcaptcha_token: hcaptchaToken })
