@@ -2,7 +2,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { CookieJar } from 'tough-cookie';
 import { db, getSetting, seal, unseal } from './store.js';
 import { FENIX_FALLBACK_FRONTEND_VERSION, compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver, promoteFenixFrontendVersion } from './fenix-version.js';
-import { classifyFenixAuthError, createFenixAuthTrace, type FenixAuthTrace, type FenixAuthTraceErrorType, type FenixAuthTraceEvent, type FenixAuthTraceOperation } from './fenix-auth-trace.js';
+import { classifyFenixAuthError, classifyFenixAuthResponse, createFenixAuthTrace, sanitizeFenixAuthRequestBody, type FenixAuthResponseCategory, type FenixAuthTrace, type FenixAuthTraceErrorType, type FenixAuthTraceEvent, type FenixAuthTraceOperation } from './fenix-auth-trace.js';
 export { FENIX_FALLBACK_FRONTEND_VERSION, FENIX_DETECTED_VERSION_SETTING, FENIX_SUPERSEDED_ENV_VERSION_SETTING, clearFenixFrontendDetectionCache, compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver, parseFenixBundleHash, parseFenixFrontendVersion, promoteFenixFrontendVersion, readBoundedResponseText, resetFenixFrontendVersionCache } from './fenix-version.js';
 import { enqueuePushDelivery } from './push.js';
 import { detectProcessChanges, type ProcessSyncState } from './sync-changes.js';
@@ -87,6 +87,7 @@ async function fetchBounded(url: URL, init: RequestInit, limit = 1_000_000, trac
   const startedAt = Date.now();
   let status: number | null = null;
   let errorType: FenixAuthTraceErrorType | null = null;
+  let responseCategory: FenixAuthResponseCategory = 'other';
   try {
     const response = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'manual' });
     status = response.status;
@@ -97,6 +98,9 @@ async function fetchBounded(url: URL, init: RequestInit, limit = 1_000_000, trac
     }
     let body: unknown = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = text.slice(0, 200); }
+    if (traceRequest?.operation === 'authenticate') {
+      responseCategory = classifyFenixAuthResponse(body, isExplicitFenixVersionRejection(response.status, body));
+    }
     if (!response.ok) errorType = 'http_error';
     return { response, body };
   } catch (error) {
@@ -107,6 +111,7 @@ async function fetchBounded(url: URL, init: RequestInit, limit = 1_000_000, trac
       operation: traceRequest.operation,
       status,
       errorType,
+      responseCategory,
       retry: traceRequest.retry,
       startedAt
     });
@@ -164,11 +169,16 @@ export async function loginFenix(
   onProgress?: (stage: number) => void,
   onRejected?: (upstreamStatus: number, responseOk: boolean) => void,
   versionOverride?: string,
-  diagnostics?: { enabled?: boolean; onEvent?: (event: FenixAuthTraceEvent) => void }
+  diagnostics?: { onEvent?: (event: FenixAuthTraceEvent) => void }
 ) {
   if (!email || !password || !hcaptchaToken) throw new FenixError('Informe usuário, senha e conclua o hCaptcha.');
-  const authTrace = diagnostics?.enabled || diagnostics?.onEvent
-    ? createFenixAuthTrace(diagnostics.onEvent) : undefined;
+  const frontendVersion = isValidSemver(versionOverride) ? versionOverride.trim() : getFenixFrontendVersion();
+  const authTrace = diagnostics?.onEvent
+    ? createFenixAuthTrace({
+        requestBody: sanitizeFenixAuthRequestBody({ email, password, hcaptchaToken, version: frontendVersion }),
+        onEvent: diagnostics.onEvent
+      })
+    : undefined;
   onProgress?.(0);
   const jar = new CookieJar();
   const csrfUrl = new URL('/api/v1/csrf-cookie', FENIX_ORIGIN);
@@ -189,7 +199,6 @@ export async function loginFenix(
   onProgress?.(2);
   onProgress?.(3);
 
-  const frontendVersion = isValidSemver(versionOverride) ? versionOverride.trim() : getFenixFrontendVersion();
   const postLogin = async (version: string, retry: boolean) => {
     const result = await fetchBounded(loginUrl, {
       method: 'POST', headers,
