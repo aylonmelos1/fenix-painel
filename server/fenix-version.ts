@@ -56,7 +56,7 @@ async function fetchVersionResource(
     }
     throw error;
   } finally {
-    authTrace?.record({ operation, status, errorType, retry: false, startedAt });
+    authTrace?.record({ operation, status, errorType, responseCategory: 'other', retry: false, startedAt });
   }
 }
 

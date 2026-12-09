@@ -217,24 +217,34 @@ globalThis.fetch = async (input, init = {}) => {
       method: 'GET' | 'POST';
       status: number | null;
       errorType: string | null;
+      responseCategory: 'version_rejection' | 'captcha_rejection' | 'credential_rejection' | 'other';
       retry: boolean;
       durationMs: number;
+      requestBody: {
+        emailPresent: boolean;
+        passwordPresent: boolean;
+        hcaptchaTokenPresent: boolean;
+        version: string | null;
+      };
     }];
   });
   assert.equal(traceEvents.length, 6);
-  assert.deepEqual(traceEvents.map(({ operation, endpoint, method, status, errorType, retry }) => ({ operation, endpoint, method, status, errorType, retry })), [
-    { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, retry: false },
-    { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 401, errorType: 'http_error', retry: false },
-    { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, retry: false },
-    { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 426, errorType: 'http_error', retry: false },
-    { operation: 'frontend-index', endpoint: '/', method: 'GET', status: 200, errorType: null, retry: false },
-    { operation: 'frontend-bundle', endpoint: '/js/app/[bundle].js', method: 'GET', status: 200, errorType: null, retry: false }
+  assert.deepEqual(traceEvents.map(({ operation, endpoint, method, status, errorType, responseCategory, retry }) => ({ operation, endpoint, method, status, errorType, responseCategory, retry })), [
+    { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, responseCategory: 'other', retry: false },
+    { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 401, errorType: 'http_error', responseCategory: 'other', retry: false },
+    { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, responseCategory: 'other', retry: false },
+    { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 426, errorType: 'http_error', responseCategory: 'version_rejection', retry: false },
+    { operation: 'frontend-index', endpoint: '/', method: 'GET', status: 200, errorType: null, responseCategory: 'other', retry: false },
+    { operation: 'frontend-bundle', endpoint: '/js/app/[bundle].js', method: 'GET', status: 200, errorType: null, responseCategory: 'other', retry: false }
   ]);
   assert.equal(new Set(traceEvents.map((event) => event.correlationId)).size, 2);
   assert.ok(traceEvents.every((event) => Number.isInteger(event.durationMs) && event.durationMs >= 0));
   assert.ok(traceEvents.every((event) => event.timestamp.endsWith('Z')));
   assert.ok(traceEvents.every((event) => Object.keys(event).sort().join(',') ===
-    'correlationId,durationMs,endpoint,errorType,method,operation,retry,status,timestamp'));
+    'correlationId,durationMs,endpoint,errorType,method,operation,requestBody,responseCategory,retry,status,timestamp'));
+  assert.ok(traceEvents.every((event) => event.requestBody.emailPresent &&
+    event.requestBody.passwordPresent && event.requestBody.hcaptchaTokenPresent &&
+    event.requestBody.version === '2.19.3'));
   assert.ok(!JSON.stringify(traceEvents).includes('wrong-password'));
   assert.ok(!JSON.stringify(traceEvents).includes('synthetic-password'));
   assert.ok(!JSON.stringify(traceEvents).includes('test-captcha'));
