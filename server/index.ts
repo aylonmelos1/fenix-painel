@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CookieJar } from 'tough-cookie';
 import OpenAI from 'openai';
 import { Logger } from 'tslog';
+import type { FenixAuthTraceEvent } from './fenix-auth-trace.js';
 import { countProcessDocuments, deduplicateProcesses, summarizeProcesses, toDashboardProcess } from './dashboard.js';
 import { addSession, clearUserFenixSessionExpired, db, deleteSession, deleteSetting, getSetting, getUserFenixSession, markUserFenixSessionExpired, refreshSession, resolveSession, seal, sealBuffer, setSetting, unseal, unsealBuffer, SESSION_TTL_MS } from './store.js';
 import { addProcessDocumentsToWebhook, computeFenixProcessActions, downloadFenixProtocolReport, FenixError, fenixClientForUser, fenixWriteRegraOf, findFenixTechnicalProjectIdByNumber, getFenixEdificationProfile, getFenixRequestCertificate, getFenixRequestDaeUrl, getFenixRequestNotification, getFenixSapMigrationDetail, getFenixRemanejamentoDetail, getTechnicalProjectBuildingProfile, getTechnicalProjectCertificate, getTechnicalProjectCertificateInfo, getTechnicalProjectDaes, getTechnicalProjectDaePdf, getTechnicalProjectDaeUrl, getTechnicalProjectNotification, getTechnicalProjectProtocolReceipt, getTechnicalProjectProtocolReceiptInfo, inspectFenixSessionCookie, refreshTechnicalProjectDetails, getFenixRequestQueueState, HCAPTCHA_SITE_KEY, listFenixEdificationsForJar, listFenixEdificationsForUser, listFenixRequesterRequests, listFenixSapMigrations, listFenixRemanejamentos, listFenixSurveys, resolveGerarSolicitacaoTipoId, verifyFenixRequesterIdentity, loginFenix, lookupFenixCnae, newSessionId, saveCookieJar, submitFenixTechnicalProject, syncFenixUser, verifyFenixTechnicalProjectSubmission, type FenixBuildingOption, type FenixProcessAction, type FenixProcessMeta } from './fenix.js';
@@ -21,6 +22,12 @@ import { FENIX_EDIFICACAO_FILTER_KEYS, FENIX_PROJETO_TECNICO_FILTER_KEYS, FENIX_
 
 const app = express();
 const logger = new Logger({ name: 'fenix-painel', minLevel: 3 });
+function logFenixAuthDiagnosticEvent(event: FenixAuthTraceEvent) {
+  logger.info('fenix_auth_diagnostic ' + JSON.stringify(event));
+}
+const authDiagnostics = process.env.FENIX_AUTH_DIAGNOSTICS === '1'
+  ? { onEvent: logFenixAuthDiagnosticEvent }
+  : undefined;
 const port = Number(process.env.PORT || 3001);
 const isProduction = process.env.NODE_ENV === 'production';
 const COOKIE_NAME = 'fenix_painel_session';
@@ -594,9 +601,7 @@ app.post('/api/auth/login', async (req, res) => {
     const result = await loginFenix(email, password, hcaptchaToken, (stage) => updateProgress(stage), (upstreamStatus, responseOk) => {
       rejectedLogin = { upstreamStatus, responseOk };
       logger.warn('Fênix recusou a autenticação', { upstreamStatus, upstreamResponseOk: responseOk });
-    }, undefined, process.env.FENIX_AUTH_DIAGNOSTICS === '1'
-      ? { onEvent: (event) => logger.info('fenix_auth_diagnostic ' + JSON.stringify(event)) }
-      : undefined);
+    }, undefined, authDiagnostics);
     if (!result) {
       const upstreamStatus = rejectedLogin?.upstreamStatus;
       const rejectedCredentials = [400, 401, 403, 422].includes(upstreamStatus || 0);
