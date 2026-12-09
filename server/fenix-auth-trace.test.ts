@@ -65,8 +65,8 @@ test('auth trace emits only safe request fields and categorical response data', 
   assert.equal(sanitizeFenixAuthRequestBody({ ...request, version: '2.19.4 password-sentinel' }).version, null);
   assert.equal(classifyFenixAuthResponse({ errors: { version: ['version-body-sentinel'] } }, true), 'version_rejection');
   assert.equal(classifyFenixAuthResponse({ errors: { password: ['credential-body-sentinel'] } }, false), 'credential_rejection');
-  assert.equal(classifyFenixAuthResponse({ errors: { email: [], hcaptcha_token: [] } }, false), 'other');
-  assert.equal(classifyFenixAuthResponse({ message: 'captcha-body-sentinel' }, false), 'other');
+  assert.equal(classifyFenixAuthResponse({ errors: { email: [], hcaptcha_token: [] } }, false), 'unknown');
+  assert.equal(classifyFenixAuthResponse({ message: 'captcha-body-sentinel' }, false), 'unknown');
 
   assert.equal(classifyFenixAuthError(new DOMException('opaque', 'TimeoutError')), 'timeout');
   assert.equal(classifyFenixAuthError(new TypeError('opaque')), 'network_error');

@@ -87,7 +87,7 @@ async function fetchBounded(url: URL, init: RequestInit, limit = 1_000_000, trac
   const startedAt = Date.now();
   let status: number | null = null;
   let errorType: FenixAuthTraceErrorType | null = null;
-  let responseCategory: FenixAuthResponseCategory = 'other';
+  let responseCategory: FenixAuthResponseCategory = 'unknown';
   try {
     const response = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'manual' });
     status = response.status;

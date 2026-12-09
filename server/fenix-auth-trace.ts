@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 export type FenixAuthTraceOperation = 'csrf-cookie' | 'authenticate' | 'frontend-index' | 'frontend-bundle';
 export type FenixAuthTraceErrorType = 'http_error' | 'timeout' | 'network_error' | 'response_error' | 'response_limit' | 'request_error';
-export type FenixAuthResponseCategory = 'version_rejection' | 'captcha_rejection' | 'credential_rejection' | 'other';
+export type FenixAuthResponseCategory = 'version_rejection' | 'captcha_rejection' | 'credential_rejection' | 'unknown';
 
 export type FenixAuthTraceRequestBody = {
   emailPresent: boolean;
@@ -70,10 +70,10 @@ export function classifyFenixAuthResponse(
   explicitVersionRejection: boolean
 ): FenixAuthResponseCategory {
   if (explicitVersionRejection) return 'version_rejection';
-  if (!isRecord(body) || !isRecord(body.errors)) return 'other';
+  if (!isRecord(body) || !isRecord(body.errors)) return 'unknown';
   const hasCaptchaError = Object.hasOwn(body.errors, 'hcaptcha_token') || Object.hasOwn(body.errors, 'captcha');
   const hasCredentialError = Object.hasOwn(body.errors, 'email') || Object.hasOwn(body.errors, 'password');
-  if (hasCaptchaError === hasCredentialError) return 'other';
+  if (hasCaptchaError === hasCredentialError) return 'unknown';
   return hasCaptchaError ? 'captcha_rejection' : 'credential_rejection';
 }
 

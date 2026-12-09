@@ -217,7 +217,7 @@ globalThis.fetch = async (input, init = {}) => {
       method: 'GET' | 'POST';
       status: number | null;
       errorType: string | null;
-      responseCategory: 'version_rejection' | 'captcha_rejection' | 'credential_rejection' | 'other';
+      responseCategory: 'version_rejection' | 'captcha_rejection' | 'credential_rejection' | 'unknown';
       retry: boolean;
       durationMs: number;
       requestBody: {
@@ -230,12 +230,12 @@ globalThis.fetch = async (input, init = {}) => {
   });
   assert.equal(traceEvents.length, 6);
   assert.deepEqual(traceEvents.map(({ operation, endpoint, method, status, errorType, responseCategory, retry }) => ({ operation, endpoint, method, status, errorType, responseCategory, retry })), [
-    { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, responseCategory: 'other', retry: false },
-    { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 401, errorType: 'http_error', responseCategory: 'other', retry: false },
-    { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, responseCategory: 'other', retry: false },
+    { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, responseCategory: 'unknown', retry: false },
+    { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 401, errorType: 'http_error', responseCategory: 'unknown', retry: false },
+    { operation: 'csrf-cookie', endpoint: '/api/v1/csrf-cookie', method: 'GET', status: 204, errorType: null, responseCategory: 'unknown', retry: false },
     { operation: 'authenticate', endpoint: '/api/v1/authenticate', method: 'POST', status: 426, errorType: 'http_error', responseCategory: 'version_rejection', retry: false },
-    { operation: 'frontend-index', endpoint: '/', method: 'GET', status: 200, errorType: null, responseCategory: 'other', retry: false },
-    { operation: 'frontend-bundle', endpoint: '/js/app/[bundle].js', method: 'GET', status: 200, errorType: null, responseCategory: 'other', retry: false }
+    { operation: 'frontend-index', endpoint: '/', method: 'GET', status: 200, errorType: null, responseCategory: 'unknown', retry: false },
+    { operation: 'frontend-bundle', endpoint: '/js/app/[bundle].js', method: 'GET', status: 200, errorType: null, responseCategory: 'unknown', retry: false }
   ]);
   assert.equal(new Set(traceEvents.map((event) => event.correlationId)).size, 2);
   assert.ok(traceEvents.every((event) => Number.isInteger(event.durationMs) && event.durationMs >= 0));
