@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { CertificateExpiryDigestPayload, WebhookPayload } from './webhook.js';
 
 export const CERTIFICATE_EXPIRY_SETTINGS_KEY = 'certificate_expiry_digest_settings';
-export const CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS = 4;
+export const CERTIFICATE_EXPIRY_MAX_AUTOMATIC_ATTEMPTS = 4;
 const CERTIFICATE_EXPIRY_RETRY_BASE_DELAY_MS = 15 * 60_000;
 const CERTIFICATE_EXPIRY_RETRY_MAX_DELAY_MS = 6 * 60 * 60_000;
 
@@ -26,7 +26,7 @@ export function shouldRetryCertificateExpiryDelivery(
   httpStatus: number | null,
   errorCode: string | null
 ): boolean {
-  if (!Number.isSafeInteger(previousAttempts) || previousAttempts < 1 || previousAttempts >= CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS) return false;
+  if (!Number.isSafeInteger(previousAttempts) || previousAttempts < 1 || previousAttempts >= CERTIFICATE_EXPIRY_MAX_AUTOMATIC_ATTEMPTS) return false;
   if (httpStatus !== null) return httpStatus === 408 || httpStatus === 425 || httpStatus === 429 || (httpStatus >= 500 && httpStatus <= 599);
   return ['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'PROCESS_INTERRUPTED'].includes(errorCode ?? '');
 }
@@ -43,7 +43,7 @@ export function isCertificateExpiryDeliveryRetryDue(
   state: CertificateExpiryDeliveryRetryState,
   now: Date
 ): boolean {
-  if (state.status === 'delivered' || state.attempts >= CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS) return false;
+  if (state.status === 'delivered' || state.attempts >= CERTIFICATE_EXPIRY_MAX_AUTOMATIC_ATTEMPTS) return false;
   if (state.attempts === 0) return state.status === 'sending';
   const errorCode = state.status === 'sending' ? 'PROCESS_INTERRUPTED' : state.errorCode;
   if (!shouldRetryCertificateExpiryDelivery(state.attempts, state.httpStatus, errorCode)) return false;
@@ -57,7 +57,8 @@ export function canManuallyRetryCertificateExpiryDelivery(
   lastAttemptAt: string | null,
   now: Date
 ): boolean {
-  if (status !== 'failed' || attempts >= CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS) return false;
+  if (status !== 'failed') return false;
+  if (attempts >= CERTIFICATE_EXPIRY_MAX_AUTOMATIC_ATTEMPTS) return true;
   if (attempts === 0) return true;
   const timestamp = Date.parse(lastAttemptAt ?? '');
   return Number.isFinite(timestamp) && now.getTime() >= timestamp + certificateExpiryDeferredRetryDelayMs(attempts);
