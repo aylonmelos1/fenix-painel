@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -15,6 +15,9 @@ export const SESSION_COOKIE = 'fenix_painel_session';
 export const FAKE_FENIX_ORIGIN = 'https://fenix.fake.test';
 
 const guardModule = join(projectRoot, 'server/test-support/upstream-guard.mjs');
+const routeDumpModule = join(projectRoot, 'server/test-support/route-dump.mjs');
+
+export type DiscoveredRoute = { method: string; path: string; label: string; multipart: boolean };
 
 export const wait = (milliseconds: number) => new Promise((resolveWait) => setTimeout(resolveWait, milliseconds));
 
@@ -49,12 +52,17 @@ export type SeedUserOptions = { id?: string; fenixUserId?: string; name?: string
 
 export type ServerHarness = Awaited<ReturnType<typeof startServer>>;
 
-export async function startServer(options: { prefix: string; env?: NodeJS.ProcessEnv }) {
+export async function startServer(options: { prefix: string; env?: NodeJS.ProcessEnv; production?: boolean }) {
   const directory = await mkdtemp(join(tmpdir(), `${options.prefix}-`));
+  if (options.production) {
+    await mkdir(join(directory, 'dist'));
+    await writeFile(join(directory, 'dist', 'index.html'), '<!doctype html>');
+  }
   const upstream = await startFakeUpstream();
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const violationsFile = join(directory, 'upstream-violations.log');
+  const routeDumpFile = join(directory, 'routes-dump.json');
 
   const child: ChildProcess = spawn(process.execPath, [join(projectRoot, 'node_modules/tsx/dist/cli.mjs'), join(projectRoot, 'server/index.ts')], {
     cwd: directory,
@@ -62,13 +70,14 @@ export async function startServer(options: { prefix: string; env?: NodeJS.Proces
       ...process.env,
       DATA_DIR: join(directory, 'data'),
       PORT: String(port),
-      NODE_ENV: 'test',
+      NODE_ENV: options.production ? 'production' : 'test',
       FENIX_BASE_URL: FAKE_FENIX_ORIGIN,
       FENIX_PROXY_TOKEN: 'fake-proxy-token',
       FENIX_FRONTEND_VERSION: '2.19.3',
       FAKE_UPSTREAM_PORT: String(upstream.port),
       UPSTREAM_VIOLATIONS_FILE: violationsFile,
-      NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(guardModule).href}`].filter(Boolean).join(' '),
+      ROUTE_DUMP_FILE: routeDumpFile,
+      NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(guardModule).href}`, `--import=${pathToFileURL(routeDumpModule).href}`].filter(Boolean).join(' '),
       ...options.env
     },
     stdio: ['ignore', 'pipe', 'pipe']
@@ -144,5 +153,10 @@ export async function startServer(options: { prefix: string; env?: NodeJS.Proces
     return existsSync(violationsFile) ? (await readFile(violationsFile, 'utf8')).split('\n').filter(Boolean) : [];
   }
 
-  return { baseUrl, directory, panelDb: db, upstream, seal, seedUser, createSession, violations, output: () => output, stop };
+  async function routes(): Promise<DiscoveredRoute[]> {
+    const dumped = JSON.parse(await readFile(routeDumpFile, 'utf8')) as Array<Omit<DiscoveredRoute, 'label'>>;
+    return dumped.map((route) => ({ ...route, label: `${route.method} ${route.path}` }));
+  }
+
+  return { baseUrl, directory, routes, panelDb: db, upstream, seal, seedUser, createSession, violations, output: () => output, stop };
 }

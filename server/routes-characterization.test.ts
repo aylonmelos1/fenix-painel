@@ -1,33 +1,22 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { FAKE_FENIX_ORIGIN, startServer, type ServerHarness } from './test-support/server-harness.js';
+import { FAKE_FENIX_ORIGIN, startServer, type DiscoveredRoute, type ServerHarness } from './test-support/server-harness.js';
 import { assertMatchesSnapshot } from './test-support/snapshot.js';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const snapshotDirectory = join(projectRoot, 'server/__snapshots__');
-const ROUTE_SOURCES = ['server/index.ts'];
-const ROUTE_PATTERN = /\bapp\.(get|post|put|patch|delete|options|head|all)\(\s*(['"`])([^'"`]+)\2/g;
 const STREAMING_ROUTES = new Set(['POST /api/ai/chat', 'POST /api/drafts/ai-assistant/stream']);
 const EXPECTED_UPSTREAM_ORIGINS = new Set([FAKE_FENIX_ORIGIN, 'https://fenix.cbm.ba.gov.br']);
 const PRODUCTION_ONLY_ROUTES = new Set(['GET *']);
 
-type Route = { method: string; path: string; label: string; multipart: boolean };
+type Route = DiscoveredRoute;
 type Shape = { path: string; status: number; contentType: string | null; keys: Record<string, string> | string | null };
 
-function parseRoutes(source: string): Route[] {
-  return [...source.matchAll(ROUTE_PATTERN)].map((match) => {
-    const method = match[1]!.toUpperCase();
-    const path = match[3]!;
-    const registration = source.slice(match.index, source.indexOf('=>', match.index));
-    return { method, path, label: `${method} ${path}`, multipart: registration.includes('multipart/form-data') };
-  });
-}
-
-function readRoutes() {
-  return ROUTE_SOURCES.flatMap((file) => parseRoutes(readFileSync(join(projectRoot, file), 'utf8')));
+async function discoverRoutes() {
+  const harness = await startServer({ prefix: 'fenix-inventory', production: true });
+  return harness.routes().finally(() => harness.stop());
 }
 
 const typeOf = (value: unknown) => value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
@@ -39,8 +28,8 @@ function skipReason(route: Route) {
   return null;
 }
 
-test('route inventory matches the committed snapshot', () => {
-  const routes = readRoutes();
+test('route inventory matches the committed snapshot', async () => {
+  const routes = await discoverRoutes();
   assert.ok(routes.length > 100, `Inventário suspeito: ${routes.length} rotas.`);
   const labels = routes.map((route) => route.label);
   assert.equal(new Set(labels).size, labels.length, 'Rota registrada em duplicidade.');
@@ -49,9 +38,9 @@ test('route inventory matches the committed snapshot', () => {
 });
 
 test('every route keeps its status and response shape', { timeout: 300_000 }, async (t) => {
-  const routes = readRoutes();
   const harness: ServerHarness = await startServer({ prefix: 'fenix-routes' });
   t.after(() => harness.stop());
+  const routes = await discoverRoutes();
 
   const userId = harness.seedUser();
   const now = new Date().toISOString();
