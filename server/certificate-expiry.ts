@@ -357,6 +357,18 @@ function payloadForDigest(input: DigestPreparation, items: CertificateExpiryItem
   };
 }
 
+export function certificateExpiryDeliveryLogSummary(payload: CertificateExpiryDigestPayload) {
+  return {
+    eventId: payload.eventId,
+    event: payload.event,
+    title: payload.title,
+    message: payload.message,
+    buildingName: payload.account.label,
+    processId: '',
+    protocol: `${payload.certificates.length} certificado(s)`
+  };
+}
+
 export function prepareCertificateExpiryDigest(
   database: Database.Database,
   input: DigestPreparation,
