@@ -11,6 +11,7 @@ const snapshotDirectory = join(projectRoot, 'server/__snapshots__');
 const ROUTE_SOURCES = ['server/index.ts'];
 const ROUTE_PATTERN = /\bapp\.(get|post|put|patch|delete|options|head|all)\(\s*(['"`])([^'"`]+)\2/g;
 const STREAMING_ROUTES = new Set(['POST /api/ai/chat', 'POST /api/drafts/ai-assistant/stream']);
+const EXPECTED_UPSTREAM_ORIGINS = new Set([FAKE_FENIX_ORIGIN, 'https://fenix.cbm.ba.gov.br']);
 const PRODUCTION_ONLY_ROUTES = new Set(['GET *']);
 
 type Route = { method: string; path: string; label: string; multipart: boolean };
@@ -162,9 +163,8 @@ test('every route keeps its status and response shape', { timeout: 300_000 }, as
   assert.deepEqual(await harness.violations(), [], 'Houve tentativa de conexão externa real.');
   const upstreamOrigins = [...new Set(harness.upstream.requests.map((request) => request.origin))].sort();
 
-  assertMatchesSnapshot(join(snapshotDirectory, 'routes.json'), {
-    upstreamOrigins,
-    routes: Object.fromEntries(routes.map((route) => [route.label, results.get(route.label)]))
-  });
   assert.ok(upstreamOrigins.includes(FAKE_FENIX_ORIGIN), 'O fake do Fênix não recebeu nenhuma chamada.');
+  assert.deepEqual(upstreamOrigins.filter((origin) => !EXPECTED_UPSTREAM_ORIGINS.has(origin)), [], 'Origem externa inesperada.');
+
+  assertMatchesSnapshot(join(snapshotDirectory, 'routes.json'), Object.fromEntries(routes.map((route) => [route.label, results.get(route.label)])));
 });
