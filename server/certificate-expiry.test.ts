@@ -414,7 +414,7 @@ export function registerCertificateExpiryTests(register: typeof test): void {
       label: 'Conta conectada'
     });
     const logSummary = certificateExpiryDeliveryLogSummary(result.payload);
-    assert.doesNotMatch(JSON.stringify({ payload: result.payload, logSummary }), /Dona Maria|maria\\.silva@example\\.test/);
+    assert.equal(JSON.stringify({ payload: result.payload, logSummary }).includes(rawLabel), false);
     database.close();
   });
 }
