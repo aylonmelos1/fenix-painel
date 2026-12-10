@@ -17,6 +17,8 @@ export type CertificateRow = {
   buildingName: string;
 };
 
+export type BuildingSource = { id: string; source_connection_id: string | null; remote_id: string | null; payload: string };
+
 export type DigestItemRecord = {
   buildingId: string;
   processId: string;
@@ -106,6 +108,16 @@ export function createRepository(db: Database.Database) {
         FROM processes p
         LEFT JOIN buildings b ON b.id=p.building_id AND b.user_id=p.user_id AND b.source_connection_id IS p.source_connection_id
         WHERE p.user_id=? AND p.source_connection_id IS ?`).all(account.dataUserId, account.connectionId) as CertificateRow[];
+    },
+
+    getBuildingSource(account: AccountRef, buildingId: string) {
+      return db.prepare(`SELECT id,source_connection_id,remote_id,payload FROM buildings
+        WHERE id=? AND user_id=? AND source_connection_id IS ?`).get(buildingId, account.dataUserId, account.connectionId) as BuildingSource | undefined;
+    },
+
+    getOdooProjectId(ownerUserId: string, buildingId: string) {
+      const row = db.prepare('SELECT odoo_project_id FROM odoo_project_links WHERE owner_user_id=? AND building_id=?').get(ownerUserId, buildingId) as { odoo_project_id: number } | undefined;
+      return row?.odoo_project_id ?? null;
     },
 
     createDigest<T extends DigestItemRecord>(input: NewDigest<T>) {

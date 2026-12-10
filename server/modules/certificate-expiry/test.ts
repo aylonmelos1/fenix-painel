@@ -32,7 +32,21 @@ function setup(settings: Partial<CertificateExpirySettings> = {}) {
   const calls: Array<{ url: string; payload: Record<string, any>; key: string }> = [];
   const sleeps: number[] = [];
   const behavior: { failures: Array<Error | null> } = { failures: [] };
+  const fenixCalls: string[] = [];
+  const warns: Array<{ message: string; meta: unknown }> = [];
+  const fenix: { data: Record<string, unknown> | null; error: Error | null } = { data: null, error: null };
+  const odooPartner: { value: { id: number | null; name: string | null } | null; error: Error | null } = { value: null, error: null };
   const deps = {
+    fetchClientData: async (_dataUserId: string, building: { id: string }) => {
+      fenixCalls.push(building.id);
+      if (fenix.error) throw fenix.error;
+      return fenix.data;
+    },
+    fetchOdooPartner: async () => {
+      if (odooPartner.error) throw odooPartner.error;
+      return odooPartner.value;
+    },
+    warn: (message: string, meta: unknown) => { warns.push({ message, meta }); },
     send: async (url: string, payload: object, key: string) => {
       calls.push({ url, payload: payload as Record<string, any>, key });
       const failure = behavior.failures.shift();
@@ -49,11 +63,11 @@ function setup(settings: Partial<CertificateExpirySettings> = {}) {
   repo.saveSettingsJson(JSON.stringify({ ...BAHIA, ...settings }));
   const addSync = (userId: string, status = 'success') =>
     db.prepare('INSERT INTO sync_runs (user_id,started_at,completed_at,status,message) VALUES (?,?,?,?,?)').run(userId, iso, iso, status, '');
-  const addCertificate = (userId: string, connectionId: string | null, suffix: string, validUntil: string | null, type = 'AVCB') => {
-    db.prepare('INSERT INTO buildings (id,user_id,source_connection_id,reference,address,payload,updated_at) VALUES (?,?,?,?,?,?,?)')
-      .run(`b-${suffix}`, userId, connectionId, `Edificio ${suffix}`, ADDRESS_SENTINEL, '{}', iso);
+  const addCertificate = (userId: string, connectionId: string | null, suffix: string, validUntil: string | null, type = 'AVCB', buildingPayload = '{}', buildingSuffix = suffix) => {
+    if (buildingSuffix === suffix) db.prepare('INSERT INTO buildings (id,user_id,source_connection_id,reference,address,payload,updated_at) VALUES (?,?,?,?,?,?,?)')
+      .run(`b-${suffix}`, userId, connectionId, `Edificio ${suffix}`, ADDRESS_SENTINEL, buildingPayload, iso);
     db.prepare('INSERT INTO processes (id,user_id,source_connection_id,building_id,protocol,type,updated_at,payload) VALUES (?,?,?,?,?,?,?,?)')
-      .run(`p-${suffix}`, userId, connectionId, `b-${suffix}`, `2027/${suffix}`, type, iso, processPayload(validUntil, { documents: ['segredo.pdf'], address: ADDRESS_SENTINEL }));
+      .run(`p-${suffix}`, userId, connectionId, `b-${buildingSuffix}`, `2027/${suffix}`, type, iso, processPayload(validUntil, { documents: ['segredo.pdf'], address: ADDRESS_SENTINEL }));
   };
   const addConnection = (id: string, flags: { status?: string; paused?: number; webhook?: number; expiry?: number } = {}) => {
     db.prepare("INSERT INTO users (id,name,created_at) VALUES (?,?,?)").run(`data-${id}`, 'Dados', iso);
@@ -63,7 +77,7 @@ function setup(settings: Partial<CertificateExpirySettings> = {}) {
   };
   const deliveries = () => db.prepare('SELECT * FROM webhook_deliveries ORDER BY id').all() as Array<Record<string, any>>;
   const digestState = () => db.prepare('SELECT * FROM certificate_expiry_digests ORDER BY id').all() as Array<Record<string, any>>;
-  return { db, repo, service, restart, calls, sleeps, behavior, addSync, addCertificate, addConnection, deliveries, digestState };
+  return { db, repo, service, restart, fenixCalls, warns, fenix, odooPartner, calls, sleeps, behavior, addSync, addCertificate, addConnection, deliveries, digestState };
 }
 
 const httpError = (status: number) => new Error(`Webhook retornou HTTP ${status}.`);
@@ -146,7 +160,9 @@ test('tick sends one digest per account and day, then stays idempotent across ti
   assert.deepEqual(payload.account, { reference: 'primary', label: 'Conta principal' });
   assert.equal(payload.localDate, '2027-05-01');
   assert.deepEqual(payload.certificates, [{
-    buildingId: 'b-1', buildingName: 'Edificio 1', protocol: '2027/1', certificateType: 'AVCB', validUntil: '2027-05-31', daysRemaining: 30, thresholdDays: 30
+    buildingId: 'b-1', buildingName: 'Edificio 1', protocol: '2027/1', certificateType: 'AVCB', validUntil: '2027-05-31', daysRemaining: 30, thresholdDays: 30,
+    address: { street: null, number: null, complement: null, district: null, city: null, state: null, zipCode: null },
+    owner: null, usageResponsible: null, usageResponsibleSameAsOwner: null, odoo: null
   }]);
   assert.equal(ctx.deliveries().length, 1);
   assert.equal(ctx.deliveries()[0]!.status, 'delivered');
@@ -463,4 +479,132 @@ test('dedicated webhook: pending retries and manual resends use the effective UR
   ctx.service.removeDedicatedWebhook();
   ctx.db.prepare('DELETE FROM settings WHERE key=?').run('notifications_webhook_url');
   await assert.rejects(ctx.service.sendTest(), { status: 409 });
+});
+
+const FENIX_DATA = {
+  proprietario: { nome_proprietario: 'Dono Ficticio', cpf_cnpj_prop: '11.111.111/0001-11', email_proprietario: 'dono@example.com', tel_proprietario: '(11) 1111-1111', tipo_pessoa_prop: 'J', outro: 'x' },
+  responsavel: { nome_responsavel: 'Resp Ficticio', cpf_cnpj_resp: '222.222.222-22', email_responsavel_uso: 'resp@example.com', tel_responsavel_uso: '(22) 2222-2222', tipo_pessoa_resp: 'F' },
+  sameAsOwner: false
+};
+const BUILDING_PAYLOAD = JSON.stringify({ address: { public_place: 'Rua A', number: '10', complement: 'Sala 2', district: 'Centro', county: 'Salvador', state: 'BA', zip_code: '40000-000' } });
+
+async function firstCertificate(ctx: ReturnType<typeof setup>) {
+  await ctx.service.tick(NOW);
+  return ctx.calls[0]!.payload.certificates[0] as Record<string, any>;
+}
+
+test('client data: owner, different usage responsible and address mapping', async () => {
+  const ctx = setup();
+  ctx.addSync('owner');
+  ctx.addCertificate('owner', null, '1', '2027-05-31', 'AVCB', BUILDING_PAYLOAD);
+  ctx.fenix.data = FENIX_DATA;
+  const cert = await firstCertificate(ctx);
+  assert.deepEqual(cert.owner, { name: 'Dono Ficticio', document: '11.111.111/0001-11', email: 'dono@example.com', phone: '(11) 1111-1111', personType: 'J' });
+  assert.deepEqual(cert.usageResponsible, { name: 'Resp Ficticio', document: '222.222.222-22', email: 'resp@example.com', phone: '(22) 2222-2222', personType: 'F' });
+  assert.equal(cert.usageResponsibleSameAsOwner, false);
+  assert.deepEqual(cert.address, { street: 'Rua A', number: '10', complement: 'Sala 2', district: 'Centro', city: 'Salvador', state: 'BA', zipCode: '40000-000' });
+  assert.equal(cert.odoo, null);
+});
+
+test('client data: same responsible gives null usageResponsible and null address fields when missing', async () => {
+  const ctx = setup();
+  ctx.addSync('owner');
+  ctx.addCertificate('owner', null, '1', '2027-05-31');
+  ctx.fenix.data = { ...FENIX_DATA, sameAsOwner: true };
+  const cert = await firstCertificate(ctx);
+  assert.equal(cert.usageResponsible, null);
+  assert.equal(cert.usageResponsibleSameAsOwner, true);
+  assert.equal(cert.owner.name, 'Dono Ficticio');
+  assert.deepEqual(Object.values(cert.address), Array(7).fill(null));
+});
+
+test('client data: Fenix failure still sends the digest with owner null and logs no personal data', async () => {
+  const ctx = setup();
+  ctx.addSync('owner');
+  ctx.addCertificate('owner', null, '1', '2027-05-31', 'AVCB', BUILDING_PAYLOAD);
+  ctx.fenix.error = Object.assign(new Error('corpo com Dono Ficticio 11.111.111/0001-11 dono@example.com'), { status: 503 });
+  const cert = await firstCertificate(ctx);
+  assert.equal(ctx.calls.length, 1);
+  assert.equal(cert.owner, null);
+  assert.equal(cert.usageResponsible, null);
+  assert.equal(cert.usageResponsibleSameAsOwner, null);
+  assert.equal(cert.address.street, 'Rua A');
+  assert.equal(ctx.warns.length, 1);
+  assert.deepEqual(ctx.warns[0]!.meta, { status: 503, errorName: 'Error' });
+  const logged = JSON.stringify(ctx.warns);
+  for (const secret of ['Dono', '11.111', 'dono@', 'Rua A', 'Salvador']) assert.equal(logged.includes(secret), false);
+});
+
+test('client data: one Fenix fetch per building even with several certificates, none on retries', async () => {
+  const ctx = setup();
+  ctx.addSync('owner');
+  ctx.addCertificate('owner', null, '1', '2027-05-31');
+  ctx.addCertificate('owner', null, '2', '2027-05-31', 'CLCB', '{}', '1');
+  ctx.addCertificate('owner', null, '3', '2027-05-31');
+  ctx.fenix.data = FENIX_DATA;
+  ctx.behavior.failures.push(httpError(500), httpError(500), httpError(500), httpError(500));
+  await ctx.service.tick(NOW);
+  assert.deepEqual([...ctx.fenixCalls].sort(), ['b-1', 'b-3']);
+  await ctx.service.tick(new Date(NOW.getTime() + minutes(31)));
+  assert.equal(ctx.fenixCalls.length, 2);
+  assert.ok(ctx.calls.length > 1);
+  assert.equal(ctx.calls[1]!.payload.certificates[0].owner.name, 'Dono Ficticio');
+  assert.equal(new Set(ctx.calls.map((call) => call.key)).size, 1);
+});
+
+test('client data: odoo link present, partner lookup failure and absent link', async () => {
+  const ctx = setup();
+  ctx.addSync('owner');
+  ctx.addCertificate('owner', null, '1', '2027-05-31');
+  ctx.addCertificate('owner', null, '2', '2027-05-31');
+  const iso = new Date().toISOString();
+  ctx.db.prepare('INSERT INTO odoo_project_links (owner_user_id,building_id,odoo_project_id,created_at,updated_at) VALUES (?,?,?,?,?)').run('owner', 'b-1', 77, iso, iso);
+  ctx.odooPartner.value = { id: 9, name: 'Cliente Odoo Ficticio' };
+  await ctx.service.tick(NOW);
+  const certs = ctx.calls[0]!.payload.certificates as Array<Record<string, any>>;
+  assert.deepEqual(certs.find((cert) => cert.buildingId === 'b-1')!.odoo, { projectId: 77, partnerId: 9, partnerName: 'Cliente Odoo Ficticio' });
+  assert.equal(certs.find((cert) => cert.buildingId === 'b-2')!.odoo, null);
+
+  const failing = setup();
+  failing.addSync('owner');
+  failing.addCertificate('owner', null, '1', '2027-05-31');
+  failing.db.prepare('INSERT INTO odoo_project_links (owner_user_id,building_id,odoo_project_id,created_at,updated_at) VALUES (?,?,?,?,?)').run('owner', 'b-1', 77, iso, iso);
+  failing.odooPartner.error = new Error('falha odoo');
+  assert.deepEqual((await firstCertificate(failing)).odoo, { projectId: 77, partnerId: null, partnerName: null });
+});
+
+test('client data: linked account fetches with the connection data user and its own building', async () => {
+  const ctx = setup({ includePrimary: false });
+  const dataUser = ctx.addConnection('c1');
+  ctx.addSync(dataUser);
+  ctx.addCertificate(dataUser, 'c1', '1', '2027-05-31');
+  const users: string[] = [];
+  const service = createService(ctx.repo, {
+    send: async (_url, payload) => { ctx.calls.push({ url: '', payload: payload as Record<string, any>, key: '' }); },
+    validateUrl: async () => undefined,
+    sleep: async () => {},
+    fetchClientData: async (userId) => { users.push(userId); return FENIX_DATA; },
+    fetchOdooPartner: async () => null,
+    warn: () => {}
+  });
+  await service.tick(NOW);
+  assert.deepEqual(users, [dataUser]);
+});
+
+test('test send uses the configured time zone and fake client data', async () => {
+  const ctx = setup({ timeZone: 'Pacific/Kiritimati' });
+  const now = new Date();
+  await ctx.service.sendTest();
+  const payload = ctx.calls[0]!.payload;
+  const { localDate } = localDateTimeAt(now, 'Pacific/Kiritimati');
+  assert.equal(payload.timeZone, 'Pacific/Kiritimati');
+  assert.ok([localDate, localDateTimeAt(new Date(), 'Pacific/Kiritimati').localDate].includes(payload.localDate));
+  const cert = payload.certificates[0];
+  assert.equal(daysBetween(payload.localDate, cert.validUntil), 30);
+  assert.equal(cert.owner.name, 'Proprietário Exemplo (teste)');
+  assert.equal(cert.owner.document, '00.000.000/0000-00');
+  assert.equal(cert.owner.email, 'teste@example.com');
+  assert.equal(cert.owner.phone, '(00) 0000-0000');
+  assert.equal(cert.odoo.projectId, 0);
+  assert.equal(ctx.fenixCalls.length, 0);
 });

@@ -361,6 +361,13 @@ export async function getFenixEdificationProfile(userId: string, buildingId: str
   };
 }
 
+export async function getFenixEdificationClientData(userId: string, remoteBuildingId: string) {
+  const client = await fenixClientForUser(userId);
+  const response = await client.get(`/api/v1/edifications/${encodeURIComponent(remoteBuildingId)}`) as any;
+  const root = response?.data?.edification ?? response?.data ?? response;
+  return { proprietario: root?.proprietario, responsavel: root?.responsavel, sameAsOwner: root?.responsavel_uso_igual_prop };
+}
+
 export async function getFenixRequestCertificate(userId: string, requestId: string | number, projectIdForCache?: string) {
   const idNum = Number(requestId);
   if (!Number.isFinite(idNum) || idNum <= 0) throw new FenixError('Identificador de solicitação inválido.', 404);
