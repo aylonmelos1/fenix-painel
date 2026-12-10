@@ -262,9 +262,14 @@ export function registerCertificateExpiryTests(register: typeof test): void {
     database.close();
   });
 
-  register('D13 reexecução e retry usam a mesma chave e respeitam limite, backoff e dedupe persistente', () => {
-    assert.equal(certificateExpiryIdempotencyKey('event-1'), 'fenix-certificate-expiry:event-1');
-    assert.equal(certificateExpiryIdempotencyKey('event-1'), certificateExpiryIdempotencyKey('event-1'));
+  register('D13 retry automático limitado, mesma chave idempotente e reenvio manual após o limite', () => {
+    const eventId = 'event-1';
+    const initialRequestKey = certificateExpiryIdempotencyKey(eventId);
+    const automaticRetryKey = certificateExpiryIdempotencyKey(eventId);
+    const manualResendKey = certificateExpiryIdempotencyKey(eventId);
+    assert.equal(initialRequestKey, 'fenix-certificate-expiry:event-1');
+    assert.equal(automaticRetryKey, initialRequestKey);
+    assert.equal(manualResendKey, initialRequestKey);
     assert.equal(certificateExpiryRetryDelayMs(1), 250);
     assert.equal(certificateExpiryDeferredRetryDelayMs(1), 15 * 60_000);
     assert.equal(certificateExpiryDeferredRetryDelayMs(2), 30 * 60_000);
@@ -289,6 +294,10 @@ export function registerCertificateExpiryTests(register: typeof test): void {
     assert.equal(canManuallyRetryCertificateExpiryDelivery('failed', 1, retryState.lastAttemptAt, new Date('2027-05-01T11:14:59.999Z')), false);
     assert.equal(isCertificateExpiryDeliveryRetryDue({ ...retryState, attempts: 4 }, new Date('2027-05-02T00:00:00.000Z')), false);
     assert.equal(canManuallyRetryCertificateExpiryDelivery('failed', 1, retryState.lastAttemptAt, new Date('2027-05-01T11:15:00.000Z')), true);
+    assert.equal(canManuallyRetryCertificateExpiryDelivery('failed', 4, retryState.lastAttemptAt, new Date('2027-05-01T11:00:00.001Z')), true);
+    assert.equal(canManuallyRetryCertificateExpiryDelivery('failed', 5, retryState.lastAttemptAt, new Date('2027-05-01T11:00:00.001Z')), true);
+    assert.equal(canManuallyRetryCertificateExpiryDelivery('sending', 4, retryState.lastAttemptAt, new Date('2027-05-01T11:00:00.001Z')), false);
+    assert.equal(canManuallyRetryCertificateExpiryDelivery('delivered', 4, retryState.lastAttemptAt, new Date('2027-05-01T11:00:00.001Z')), false);
     const database = persistenceDatabase();
     let deliveries = 0;
     const input = digestInput();
