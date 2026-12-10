@@ -314,6 +314,14 @@ export function selectEligibleCertificateExpiryAccounts(
   return accounts;
 }
 
+export function certificateExpiryDigestOwnerIds(database: Database.Database): string[] {
+  const rows = database.prepare(`SELECT u.id FROM users u
+    WHERE u.demo=0
+      AND NOT EXISTS (SELECT 1 FROM fenix_connections fc WHERE fc.data_user_id=u.id)
+    ORDER BY u.id`).all() as Array<{ id: string }>;
+  return rows.map(({ id }) => id);
+}
+
 export function createCertificateExpirySchema(database: Database.Database): void {
   database.exec('CREATE TABLE IF NOT EXISTS certificate_expiry_digests (' +
     'id INTEGER PRIMARY KEY AUTOINCREMENT,' +
