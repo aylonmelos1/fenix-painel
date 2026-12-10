@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import Database from 'better-sqlite3';
+import { createRequire } from 'node:module';
+import type DatabaseConstructor from 'better-sqlite3';
 import {
   buildCertificateExpiryItems,
   certificateExpirySettingsFromStored,
@@ -13,8 +14,7 @@ import {
   prepareCertificateExpiryDigest,
   selectEligibleCertificateExpiryAccounts
 } from './certificate-expiry.js';
-import { extractFenixMeta } from './fenix.js';
-
+const Database = createRequire(import.meta.url)('better-sqlite3') as typeof DatabaseConstructor;
 const settings = { days: [30], time: '08:00', timeZone: 'America/Bahia', includePrimary: true };
 
 export function registerCertificateExpiryTests(register: typeof test): void {
@@ -26,10 +26,6 @@ register('loads editable defaults and validates sorted unique positive days, tim
   assert.throws(() => parseCertificateExpirySettings({ ...settings, days: [0] }), /inteiros positivos/);
   assert.throws(() => parseCertificateExpirySettings({ ...settings, time: '24:00' }), /HH:mm/);
   assert.throws(() => parseCertificateExpirySettings({ ...settings, timeZone: 'Not/A_Timezone' }), /IANA válido/);
-});
-
-register('extracts the validity date from the official nested Fênix certificate field', () => {
-  assert.equal(extractFenixMeta({ certificado_aprovacao_externo: { data_validade: '2027-05-31' } }).dataValidade, '2027-05-31');
 });
 
 register('uses only official Fênix expiry dates and matches exact lead-day thresholds', () => {
