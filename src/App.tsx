@@ -3566,7 +3566,14 @@ function CertificateExpiryIntegration() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [dedicated, setDedicated] = useState(false);
+  const [editingDedicated, setEditingDedicated] = useState(false);
+  const [dedicatedUrl, setDedicatedUrl] = useState('');
+  const [hookMessage, setHookMessage] = useState('');
+  const [hookError, setHookError] = useState('');
+  const [hookBusy, setHookBusy] = useState(false);
   useEffect(() => {
+    api<{ configured: boolean }>('/api/settings/certificate-expiry/webhook').then((result) => setDedicated(result.configured)).catch((e) => setHookError(e.message));
     api<{ settings: CertificateExpirySettings }>('/api/settings/certificate-expiry').then(({ settings }) => {
       setDaysText(settings.days.join(', ')); setTime(settings.time); setTimeZone(settings.timeZone); setIncludePrimary(settings.includePrimary);
     }).catch((e) => setError(e.message));
@@ -3580,6 +3587,26 @@ function CertificateExpiryIntegration() {
     } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível salvar os avisos de validade.'); }
     finally { setBusy(false); }
   }
+  async function hookRequest(run: () => Promise<string>, fallback: string, pending = '') {
+    setHookBusy(true); setHookError(''); setHookMessage(pending);
+    try { setHookMessage(await run()); }
+    catch (e) { setHookError(e instanceof Error ? e.message : fallback); setHookMessage(''); }
+    finally { setHookBusy(false); }
+  }
+  const saveDedicated = (event: FormEvent) => {
+    event.preventDefault();
+    void hookRequest(async () => {
+      await api('/api/settings/certificate-expiry/webhook', { method: 'PUT', body: JSON.stringify({ url: dedicatedUrl }) });
+      setDedicated(true); setEditingDedicated(false); setDedicatedUrl('');
+      return 'Webhook dedicado salvo.';
+    }, 'Não foi possível salvar o webhook dedicado.');
+  };
+  const testHook = () => void hookRequest(async () => (await api<{ message: string }>('/api/settings/certificate-expiry/webhook/test', { method: 'POST' })).message, 'Não foi possível enviar o teste.', 'Enviando payload de teste...');
+  const removeDedicated = () => void hookRequest(async () => {
+    await api('/api/settings/certificate-expiry/webhook', { method: 'DELETE' });
+    setDedicated(false); setEditingDedicated(false); setDedicatedUrl('');
+    return 'Webhook dedicado removido. Os avisos voltam a usar o webhook principal.';
+  }, 'Não foi possível remover o webhook dedicado.');
   return <section className="settings-card">
     <div className="settings-card-heading"><span className="settings-card-icon connection-icon"><CalendarClock size={19} /></span><div><h2>Avisos de validade AVCB/CLCB</h2><p>Um resumo diário por conta, enviado ao webhook, com os certificados que chegam exatamente aos prazos escolhidos.</p></div></div>
     <form className="settings-form" onSubmit={(event) => void save(event)}>
@@ -3591,6 +3618,12 @@ function CertificateExpiryIntegration() {
       {message && <div className="settings-message">{message}</div>}{error && <div className="settings-message error">{error}</div>}
       <div className="settings-actions"><button type="submit" className="button button-teal" disabled={busy}>{busy ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />} Salvar avisos</button></div>
     </form>
+    <div className="webhook-integration-body">
+      {dedicated && !editingDedicated && <div className="webhook-configured"><span>Um webhook dedicado está configurado. O endereço é ocultado após salvar.</span><div className="settings-actions"><button className="button button-outline" disabled={hookBusy} onClick={testHook}>{hookBusy ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />} Testar</button><button className="button button-outline" disabled={hookBusy} onClick={() => { setEditingDedicated(true); setHookMessage(''); }}>Editar webhook</button><button className="button button-danger" disabled={hookBusy} onClick={removeDedicated}>Remover</button></div></div>}
+      {!dedicated && !editingDedicated && <div className="settings-actions"><button className="button button-outline" disabled={hookBusy} onClick={() => { setEditingDedicated(true); setHookMessage(''); }}><Check size={15} /> Usar webhook dedicado</button><button className="button button-outline" disabled={hookBusy} onClick={testHook}>{hookBusy ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />} Testar</button></div>}
+      {editingDedicated && <form className="settings-form webhook-form" onSubmit={saveDedicated}><label>URL do webhook dedicado<input type="url" inputMode="url" autoComplete="url" maxLength={2048} required placeholder="https://exemplo.com/webhooks/validade" value={dedicatedUrl} onChange={(event) => setDedicatedUrl(event.target.value)} /></label><small className="field-hint">Só os avisos de validade usam este endereço. Sem ele, vale o webhook principal. HTTPS é obrigatório em produção.</small><div className="settings-actions"><button type="submit" className="button button-teal" disabled={hookBusy || !dedicatedUrl.trim()}>{hookBusy ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />} Salvar webhook</button><button type="button" className="button button-outline" disabled={hookBusy} onClick={() => { setEditingDedicated(false); setDedicatedUrl(''); }}>Cancelar</button></div></form>}
+      {hookMessage && <div className="settings-message">{hookMessage}</div>}{hookError && <div className="settings-message error">{hookError}</div>}
+    </div>
   </section>;
 }
 

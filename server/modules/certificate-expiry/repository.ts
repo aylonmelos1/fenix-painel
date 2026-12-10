@@ -3,6 +3,7 @@ import { seal, unseal } from '../../core/crypto.js';
 
 export const SETTINGS_KEY = 'certificate_expiry_digest_settings';
 export const WEBHOOK_URL_KEY = 'notifications_webhook_url';
+export const DEDICATED_WEBHOOK_URL_KEY = 'certificate_expiry_dedicated_webhook_url';
 export const DIGEST_EVENT = 'certificate.expiry.digest';
 
 export type AccountRef = { key: string; dataUserId: string; connectionId: string | null };
@@ -67,7 +68,19 @@ export function createRepository(db: Database.Database) {
         .run(SETTINGS_KEY, seal(value), new Date().toISOString());
     },
 
-    getWebhookUrl: () => readSetting(WEBHOOK_URL_KEY),
+    getWebhookUrl: () => readSetting(DEDICATED_WEBHOOK_URL_KEY) || readSetting(WEBHOOK_URL_KEY),
+
+    hasDedicatedWebhookUrl: () => Boolean(readSetting(DEDICATED_WEBHOOK_URL_KEY)),
+
+    saveDedicatedWebhookUrl(value: string) {
+      db.prepare(`INSERT INTO settings(key, value_ciphertext, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value_ciphertext = excluded.value_ciphertext, updated_at = excluded.updated_at`)
+        .run(DEDICATED_WEBHOOK_URL_KEY, seal(value), new Date().toISOString());
+    },
+
+    deleteDedicatedWebhookUrl() {
+      db.prepare('DELETE FROM settings WHERE key = ?').run(DEDICATED_WEBHOOK_URL_KEY);
+    },
 
     listOwnerIds() {
       const rows = db.prepare(`SELECT u.id FROM users u WHERE u.demo=0

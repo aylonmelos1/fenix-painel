@@ -146,6 +146,7 @@ export function isRetryDue(state: DeliveryState, now: Date, inFlight: boolean) {
 
 export type ServiceDeps = {
   send: (url: string, payload: object, idempotencyKey: string) => Promise<void>;
+  validateUrl: (url: string) => Promise<unknown>;
   sleep: (ms: number) => Promise<void>;
 };
 
@@ -237,6 +238,41 @@ export function createService(repo: CertificateExpiryRepository, deps: ServiceDe
         for (const ownerUserId of repo.listOwnerIds()) await dispatchOwner(ownerUserId, settings, now);
       } finally {
         ticking = false;
+      }
+    },
+
+    hasDedicatedWebhook: () => repo.hasDedicatedWebhookUrl(),
+
+    async saveDedicatedWebhook(value: unknown) {
+      const url = typeof value === 'string' ? value.trim() : '';
+      if (url.length > 2048) throw new HttpError(400, 'A URL do webhook excede o limite de 2.048 caracteres.');
+      try {
+        await deps.validateUrl(url);
+      } catch (error) {
+        throw new HttpError(400, error instanceof Error ? error.message : 'URL de webhook inválida.');
+      }
+      repo.saveDedicatedWebhookUrl(url);
+    },
+
+    removeDedicatedWebhook: () => repo.deleteDedicatedWebhookUrl(),
+
+    async sendTest() {
+      const url = repo.getWebhookUrl();
+      if (!url) throw new HttpError(409, 'Configure um webhook antes de testar.');
+      const eventId = randomUUID();
+      const occurredAt = new Date().toISOString();
+      const payload = {
+        event: DIGEST_EVENT, eventId, test: true, title: 'Teste de aviso de validade AVCB/CLCB',
+        message: 'Este é um payload de teste com dados fictícios. Nenhum certificado real foi consultado.', occurredAt,
+        localDate: occurredAt.slice(0, 10), timeZone: 'UTC',
+        account: { reference: 'test', label: 'Conta de teste' },
+        certificates: [{ buildingId: 'exemplo-teste', buildingName: 'Edificação de exemplo (teste)', protocol: 'TESTE-0000', certificateType: 'AVCB', validUntil: occurredAt.slice(0, 10), daysRemaining: 30, thresholdDays: 30 }]
+      };
+      try {
+        await deps.send(url, payload, `${idempotencyKey(eventId)}:test`);
+        return { delivered: true, error: null as string | null };
+      } catch (error) {
+        return { delivered: false, error: classifyFailure(error).safeError };
       }
     },
 
