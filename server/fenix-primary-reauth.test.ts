@@ -109,6 +109,7 @@ globalThis.fetch = async (input, init = {}) => {
     cwd: directory,
     env: {
       ...process.env,
+      DATA_DIR: join(directory, 'data'),
       PORT: String(port),
       NODE_ENV: 'test',
       FENIX_BASE_URL: 'https://fenix.cbm.ba.gov.br',

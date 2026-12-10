@@ -12,7 +12,7 @@ if (!backupArg || !flags.includes('--confirm-stopped')) {
   try {
     const result = await restoreLocalDataBackup(
       resolve(backupArg),
-      resolve(targetArg || join(process.cwd(), 'data')),
+      resolve(targetArg || process.env.DATA_DIR || join(process.cwd(), 'data')),
       flags.includes('--replace-existing')
     );
     console.log(`Dados restaurados em ${result.directory}`);
