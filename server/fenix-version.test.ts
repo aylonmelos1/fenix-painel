@@ -79,37 +79,49 @@ test('FENIX_FRONTEND_VERSION só vale como fallback: o primeiro login já envia 
   });
 });
 
-test('detecção lê índice e bundle da origem oficial mesmo com FENIX_BASE_URL apontando para um proxy', async () => {
+async function detectWithEnv(baseUrl: string | undefined, token: string | undefined) {
+  const saved = [process.env.FENIX_BASE_URL, process.env.FENIX_PROXY_TOKEN];
+  if (baseUrl === undefined) delete process.env.FENIX_BASE_URL; else process.env.FENIX_BASE_URL = baseUrl;
+  if (token === undefined) delete process.env.FENIX_PROXY_TOKEN; else process.env.FENIX_PROXY_TOKEN = token;
+  const requested: Array<{ host: string; proxyKey: string | null }> = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = requestUrl(input);
+    requested.push({ host: url.host, proxyKey: new Headers(init?.headers).get('X-Fenix-MCP-Proxy-Key') });
+    if (url.pathname === '/') return new Response(BUNDLE_INDEX, { status: 200, headers: { 'content-type': 'text/html' } });
+    if (url.pathname === '/js/app.a1b2c3d4.js') return bundleResponse('3.0.0');
+    return new Response('not found', { status: 404 });
+  };
+  try {
+    const detected = await detectFenixFrontendVersion({ forceRefresh: true, fetchImpl: fakeFetch });
+    return { detected, requested };
+  } finally {
+    if (saved[0] === undefined) delete process.env.FENIX_BASE_URL; else process.env.FENIX_BASE_URL = saved[0];
+    if (saved[1] === undefined) delete process.env.FENIX_PROXY_TOKEN; else process.env.FENIX_PROXY_TOKEN = saved[1];
+  }
+}
+
+test('com proxy configurado, índice e bundle vêm do proxy com o token e a versão 3.0.0 é detectada', async () => {
   await withVersionState('2.19.3', async () => {
-    const previousBaseUrl = process.env.FENIX_BASE_URL;
-    const previousProxyToken = process.env.FENIX_PROXY_TOKEN;
-    process.env.FENIX_BASE_URL = 'https://proxy.example.test';
-    process.env.FENIX_PROXY_TOKEN = 'fixture-proxy-token';
-    const requested: Array<{ host: string; proxyKey: string | null }> = [];
-    const fakeFetch: typeof fetch = async (input, init) => {
-      const url = requestUrl(input);
-      requested.push({ host: url.host, proxyKey: new Headers(init?.headers).get('X-Fenix-MCP-Proxy-Key') });
-      if (url.host !== OFFICIAL_HOST) return new Response('not found', { status: 404 });
-      if (url.pathname === '/') return new Response(BUNDLE_INDEX, { status: 200, headers: { 'content-type': 'text/html' } });
-      if (url.pathname === '/js/app.a1b2c3d4.js') return bundleResponse('3.0.0');
-      return new Response('not found', { status: 404 });
-    };
-    try {
-      const detected = await detectFenixFrontendVersion({ forceRefresh: true, fetchImpl: fakeFetch });
-      assert.equal(detected.version, '3.0.0');
-      assert.equal(detected.source, 'bundle');
-    } finally {
-      if (previousBaseUrl === undefined) delete process.env.FENIX_BASE_URL;
-      else process.env.FENIX_BASE_URL = previousBaseUrl;
-      if (previousProxyToken === undefined) delete process.env.FENIX_PROXY_TOKEN;
-      else process.env.FENIX_PROXY_TOKEN = previousProxyToken;
-    }
-    assert.ok(requested.length > 0);
-    assert.deepEqual(requested.filter((entry) => entry.host !== OFFICIAL_HOST), []);
-    assert.deepEqual(requested.filter((entry) => entry.proxyKey !== null), []);
+    const { detected, requested } = await detectWithEnv('https://proxy.example.test', 'fixture-proxy-token');
+    assert.equal(detected.version, '3.0.0');
+    assert.equal(detected.source, 'bundle');
+    assert.equal(requested.length, 2);
+    assert.deepEqual(requested.filter((entry) => entry.host !== 'proxy.example.test'), []);
+    assert.deepEqual(requested.filter((entry) => entry.proxyKey !== 'fixture-proxy-token'), []);
   });
 });
 
+test('sem proxy, índice e bundle vêm da origem oficial sem token', async () => {
+  await withVersionState('2.19.3', async () => {
+    for (const [baseUrl, token] of [[undefined, undefined], ['https://proxy.example.test', undefined], [undefined, 'fixture-proxy-token']] as const) {
+      clearFenixFrontendDetectionCache();
+      const { detected, requested } = await detectWithEnv(baseUrl, token);
+      assert.equal(detected.version, '3.0.0');
+      assert.deepEqual(requested.filter((entry) => entry.host !== OFFICIAL_HOST), []);
+      assert.deepEqual(requested.filter((entry) => entry.proxyKey !== null), []);
+    }
+  });
+});
 test('atualização em segundo plano grava a nova versão quando o bundle muda', async () => {
   await withVersionState('2.19.3', async () => {
     const serving = { version: '2.20.0' };
