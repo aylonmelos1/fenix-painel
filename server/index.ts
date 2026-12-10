@@ -4952,7 +4952,7 @@ async function runDueSyncs() {
       (SELECT count(*) FROM fenix_connection_buildings b WHERE b.connection_id=c.id AND b.selected=1) AS selected_count
     FROM fenix_connections c JOIN users owner ON owner.id=c.owner_user_id
     JOIN users u ON u.id=c.data_user_id
-    WHERE owner.demo=0 AND c.paused=0 AND u.session_ciphertext IS NOT NULL
+    WHERE owner.demo=0 AND c.paused=0 AND c.status<>'reauth_required' AND u.session_ciphertext IS NOT NULL
       AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=owner.id AND s.expires_at > ?)`).all(activeAfter) as Array<{ id: string; data_user_id: string; owner_user_id: string; last_sync: string | null; selected_count: number }>;
   for (const connection of linked) {
     const intervalMinutes = userPreferences(connection.owner_user_id).sync_interval_minutes;
