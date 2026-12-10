@@ -4575,8 +4575,8 @@ app.post('/api/sync/now', requireSession, async (_req, res) => {
   return res.json({ ok: true, partial: results.some((item) => item.status === 'error' || item.status === 'running'), sources: results });
 });
 
-app.get('/api/settings/ai', (_req, res) => res.json({ configured: Boolean(getSetting('openai_api_key')), model: getSetting('openai_model') || 'gpt-6-astra' }));
-app.put('/api/settings/ai', (req, res) => {
+app.get('/api/settings/ai', requireSession, (_req, res) => res.json({ configured: Boolean(getSetting('openai_api_key')), model: getSetting('openai_model') || 'gpt-6-astra' }));
+app.put('/api/settings/ai', requireSession, (req, res) => {
   const key = String(req.body?.apiKey || '').trim();
   const model = String(req.body?.model || 'gpt-6-astra').trim();
   if (key && !key.startsWith('sk-')) return res.status(400).json({ error: 'A chave informada não parece ser uma chave de API OpenAI válida.' });
@@ -4584,7 +4584,7 @@ app.put('/api/settings/ai', (req, res) => {
   if (model) setSetting('openai_model', model);
   res.json({ configured: Boolean(getSetting('openai_api_key')), model: getSetting('openai_model') });
 });
-app.delete('/api/settings/ai', (_req, res) => {
+app.delete('/api/settings/ai', requireSession, (_req, res) => {
   db.prepare('DELETE FROM settings WHERE key IN (?, ?)').run('openai_api_key', 'openai_model');
   res.json({ configured: false });
 });
