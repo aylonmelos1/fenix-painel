@@ -3678,7 +3678,7 @@ type WebhookDeliveryLog = {
   id: number; eventId: string; event: string; title: string; message: string; buildingName: string;
   processId: string; protocol: string; documents: Array<{ name: string; type: string; availability: string; source: string }>;
   status: 'sending' | 'delivered' | 'failed'; attempts: number; lastHttpStatus: number | null;
-  lastError: string; createdAt: string; lastAttemptAt: string | null; deliveredAt: string | null;
+  lastError: string; createdAt: string; lastAttemptAt: string | null; deliveredAt: string | null; canResend: boolean;
   attemptHistory: Array<{ source: string; status: string; httpStatus: number | null; error: string; attemptedAt: string }>;
 };
 function formatWebhookDate(value: string | null) {
@@ -3725,7 +3725,7 @@ function WebhookLogContent({ demo }: { demo: boolean }) {
           <div className="webhook-log-documents"><b>Documentos ({item.documents.length})</b>{item.documents.length ? <div>{item.documents.map((doc, index) => <span className={`webhook-document-chip ${doc.availability === 'included' ? 'included' : ''}`} key={`${doc.name}-${index}`} title={`${doc.type} · ${doc.source}`}><FileText size={13} />{doc.name}{doc.availability === 'included' ? ' · Base64' : ' · metadados'}</span>)}</div> : <small>Nenhum documento associado</small>}</div>
           {item.lastError && <p className="webhook-log-error"><CircleAlert size={14} />{item.lastError}</p>}
           <details className="webhook-attempt-details"><summary>{item.attempts} {item.attempts === 1 ? 'tentativa' : 'tentativas'} · ver histórico</summary>{item.attemptHistory.map((attempt, index) => <div key={`${attempt.attemptedAt}-${index}`}><span>{formatWebhookDate(attempt.attemptedAt)} · {attempt.source === 'manual' ? 'reenvio manual' : attempt.source === 'test' ? 'teste' : 'automático'}</span><b>{attempt.status === 'delivered' ? 'Entregue' : 'Falhou'}{attempt.httpStatus ? ` · HTTP ${attempt.httpStatus}` : ''}</b>{attempt.error && <small>{attempt.error}</small>}</div>)}</details>
-        </div><div className="webhook-log-row-action"><button className="button button-outline" onClick={() => void resend(item)} disabled={resendingId !== null || demo}>{resendingId === item.id ? <LoaderCircle size={15} className="spin" /> : <RotateCcw size={15} />} Reenviar</button></div>
+        </div><div className="webhook-log-row-action"><button className="button button-outline" onClick={() => void resend(item)} disabled={resendingId !== null || demo || !item.canResend}>{resendingId === item.id ? <LoaderCircle size={15} className="spin" /> : <RotateCcw size={15} />} Reenviar</button></div>
       </article>)}</div>}
     </div>
   </div>;

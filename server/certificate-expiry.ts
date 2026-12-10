@@ -3,6 +3,65 @@ import { randomUUID } from 'node:crypto';
 import type { CertificateExpiryDigestPayload, WebhookPayload } from './webhook.js';
 
 export const CERTIFICATE_EXPIRY_SETTINGS_KEY = 'certificate_expiry_digest_settings';
+export const CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS = 4;
+const CERTIFICATE_EXPIRY_RETRY_BASE_DELAY_MS = 15 * 60_000;
+const CERTIFICATE_EXPIRY_RETRY_MAX_DELAY_MS = 6 * 60 * 60_000;
+
+export function certificateExpiryIdempotencyKey(eventId: string): string {
+  return `fenix-certificate-expiry:${eventId}`;
+}
+
+export function certificateExpiryRetryDelayMs(attemptNumber: number): number {
+  const attempt = Math.max(1, Math.floor(attemptNumber) || 1);
+  return Math.min(250 * 2 ** (attempt - 1), 2_000);
+}
+
+export function certificateExpiryDeferredRetryDelayMs(previousAttempts: number): number {
+  const attempt = Math.max(1, Math.floor(previousAttempts) || 1);
+  return Math.min(CERTIFICATE_EXPIRY_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1), CERTIFICATE_EXPIRY_RETRY_MAX_DELAY_MS);
+}
+
+export function shouldRetryCertificateExpiryDelivery(
+  previousAttempts: number,
+  httpStatus: number | null,
+  errorCode: string | null
+): boolean {
+  if (!Number.isSafeInteger(previousAttempts) || previousAttempts < 1 || previousAttempts >= CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS) return false;
+  if (httpStatus !== null) return httpStatus === 408 || httpStatus === 425 || httpStatus === 429 || (httpStatus >= 500 && httpStatus <= 599);
+  return ['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'PROCESS_INTERRUPTED'].includes(errorCode ?? '');
+}
+
+export type CertificateExpiryDeliveryRetryState = {
+  status: 'sending' | 'failed' | 'delivered';
+  attempts: number;
+  lastAttemptAt: string | null;
+  httpStatus: number | null;
+  errorCode: string | null;
+};
+
+export function isCertificateExpiryDeliveryRetryDue(
+  state: CertificateExpiryDeliveryRetryState,
+  now: Date
+): boolean {
+  if (state.status === 'delivered' || state.attempts >= CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS) return false;
+  if (state.attempts === 0) return state.status === 'sending';
+  const errorCode = state.status === 'sending' ? 'PROCESS_INTERRUPTED' : state.errorCode;
+  if (!shouldRetryCertificateExpiryDelivery(state.attempts, state.httpStatus, errorCode)) return false;
+  const lastAttemptAt = Date.parse(state.lastAttemptAt ?? '');
+  return Number.isFinite(lastAttemptAt) && now.getTime() >= lastAttemptAt + certificateExpiryDeferredRetryDelayMs(state.attempts);
+}
+
+export function canManuallyRetryCertificateExpiryDelivery(
+  status: 'sending' | 'failed' | 'delivered',
+  attempts: number,
+  lastAttemptAt: string | null,
+  now: Date
+): boolean {
+  if (status !== 'failed' || attempts >= CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS) return false;
+  if (attempts === 0) return true;
+  const timestamp = Date.parse(lastAttemptAt ?? '');
+  return Number.isFinite(timestamp) && now.getTime() >= timestamp + certificateExpiryDeferredRetryDelayMs(attempts);
+}
 
 export type CertificateExpirySettings = {
   days: number[];
@@ -36,7 +95,8 @@ export type CertificateExpiryConnection = {
 
 export type CertificateExpiryItem = {
   processId: string;
-  buildingReference: string;
+  buildingId: string;
+  buildingName: string;
   certificateType: 'AVCB' | 'CLCB';
   validUntil: string;
   daysRemaining: number;
@@ -49,7 +109,8 @@ type CertificateProcessRow = {
   protocol: string;
   type: string;
   payload: string;
-  buildingReference?: string | null;
+  buildingId?: string | null;
+  buildingName?: string | null;
 };
 
 type DigestPreparation = {
@@ -214,8 +275,9 @@ export function buildCertificateExpiryItems(
     const daysRemaining = daysBetweenDateOnly(localDate, validUntil);
     if (daysRemaining < 1 || !settings.days.includes(daysRemaining)) continue;
     items.push({
-      processId: process.id,
-      buildingReference: protocolLabel(process.buildingReference) || 'Edificação sem referência',
+      processId: protocolLabel(process.id),
+      buildingId: protocolLabel(process.buildingId).slice(0, 120) || `unlinked:${protocolLabel(process.id)}`,
+      buildingName: protocolLabel(process.buildingName).slice(0, 80) || 'Edificação sem referência',
       certificateType,
       validUntil,
       daysRemaining,
@@ -288,8 +350,8 @@ function payloadForDigest(input: DigestPreparation, items: CertificateExpiryItem
     localDate: input.localDate,
     timeZone: input.timeZone,
     account: { label: input.account.label },
-    certificates: items.map(({ buildingReference, certificateType, protocol, validUntil, daysRemaining, thresholdDays }) => ({
-      buildingReference, certificateType, protocol, validUntil, daysRemaining, thresholdDays
+    certificates: items.map(({ buildingId, buildingName, certificateType, protocol, validUntil, daysRemaining, thresholdDays }) => ({
+      buildingId, buildingName, certificateType, protocol, validUntil, daysRemaining, thresholdDays
     }))
   };
 }
@@ -309,7 +371,7 @@ export function prepareCertificateExpiryDigest(
     for (const item of input.items) {
       const result = insertItem.run(
         digestId, input.ownerUserId, input.account.key, item.processId,
-        `${item.certificateType}:${item.processId}`, item.certificateType, item.validUntil, item.thresholdDays
+        `${item.buildingId}:${item.certificateType}:${item.processId}`, item.certificateType, item.validUntil, item.thresholdDays
       );
       if (result.changes === 1) freshItems.push(item);
     }
@@ -325,22 +387,47 @@ export function prepareCertificateExpiryDigest(
   return prepare();
 }
 
-export function unattemptedCertificateExpiryDelivery(
+export function existingCertificateExpiryDelivery(
   database: Database.Database,
   ownerUserId: string,
   accountKey: string,
-  localDate: string
-): number | null {
-  const row = database.prepare(`SELECT d.delivery_id
-    FROM certificate_expiry_digests d JOIN webhook_deliveries w ON w.id=d.delivery_id AND w.user_id=d.owner_user_id
-    WHERE d.owner_user_id=? AND d.account_key=? AND d.local_date=?
-      AND w.status='sending' AND w.attempts=0`).get(ownerUserId, accountKey, localDate) as { delivery_id: number } | undefined;
-  return row ? Number(row.delivery_id) : null;
+  localDate: string,
+  now: Date
+): { exists: false } | { exists: true; deliveryId: number | null } {
+  const row = database.prepare(`SELECT d.delivery_id,w.status,w.attempts,w.last_attempt_at,w.last_http_status,w.last_error
+    FROM certificate_expiry_digests d LEFT JOIN webhook_deliveries w ON w.id=d.delivery_id AND w.user_id=d.owner_user_id
+    WHERE d.owner_user_id=? AND d.account_key=? AND d.local_date=?`).get(ownerUserId, accountKey, localDate) as {
+      delivery_id: number | null;
+      status: 'sending' | 'failed' | 'delivered' | null;
+      attempts: number | null;
+      last_attempt_at: string | null;
+      last_http_status: number | null;
+      last_error: string | null;
+    } | undefined;
+  if (!row) return { exists: false };
+  if (row.delivery_id === null || row.status === null || row.attempts === null) return { exists: true, deliveryId: null };
+  const errorCode = row.last_error?.startsWith('Falha de rede no webhook (')
+    ? row.last_error.slice('Falha de rede no webhook ('.length).split(')')[0] || null
+    : null;
+  const retryDue = isCertificateExpiryDeliveryRetryDue({
+    status: row.status,
+    attempts: Number(row.attempts),
+    lastAttemptAt: row.last_attempt_at,
+    httpStatus: row.last_http_status === null ? null : Number(row.last_http_status),
+    errorCode
+  }, now);
+  return { exists: true, deliveryId: retryDue ? Number(row.delivery_id) : null };
+}
+
+function accountHasSuccessfulSync(database: Database.Database, dataUserId: string): boolean {
+  const row = database.prepare('SELECT status FROM sync_runs WHERE user_id=? ORDER BY id DESC LIMIT 1').get(dataUserId) as { status: string } | undefined;
+  return row?.status === 'success';
 }
 
 function rowsForAccount(database: Database.Database, account: CertificateExpiryAccount): CertificateProcessRow[] {
   return database.prepare(`SELECT p.id,p.protocol,p.type,p.payload,
-      COALESCE(NULLIF(TRIM(b.reference), ''), 'Edificação sem referência') AS buildingReference
+      COALESCE(NULLIF(TRIM(b.id), ''), NULLIF(TRIM(p.building_id), ''), 'unlinked:' || p.id) AS buildingId,
+      COALESCE(NULLIF(TRIM(b.reference), ''), 'Edificação sem referência') AS buildingName
     FROM processes p
     LEFT JOIN buildings b ON b.id=p.building_id AND b.user_id=p.user_id AND b.source_connection_id IS p.source_connection_id
     WHERE p.user_id=? AND p.source_connection_id IS ?`).all(account.dataUserId, account.connectionId) as CertificateProcessRow[];
@@ -369,12 +456,15 @@ export async function dispatchDueCertificateExpiryDigests(
       FROM fenix_connections WHERE owner_user_id=? AND webhook_enabled=1 AND paused=0 AND status='active'`).all(ownerUserId) as CertificateExpiryConnection[];
     const accounts = selectEligibleCertificateExpiryAccounts(ownerUserId, settings.includePrimary, connections);
     for (const account of accounts) {
-      const pendingId = unattemptedCertificateExpiryDelivery(database, ownerUserId, account.key, local.localDate);
-      if (pendingId !== null) {
-        const payload = adapters.getDeliveryPayload(ownerUserId, pendingId);
-        if (isDigestPayload(payload)) await adapters.deliver(ownerUserId, webhookUrl, payload, production, pendingId, account.connectionId);
+      const existing = existingCertificateExpiryDelivery(database, ownerUserId, account.key, local.localDate, now);
+      if (existing.exists) {
+        if (existing.deliveryId !== null) {
+          const payload = adapters.getDeliveryPayload(ownerUserId, existing.deliveryId);
+          if (isDigestPayload(payload)) await adapters.deliver(ownerUserId, webhookUrl, payload, production, existing.deliveryId, account.connectionId);
+        }
         continue;
       }
+      if (!accountHasSuccessfulSync(database, account.dataUserId)) continue;
       const items = buildCertificateExpiryItems(rowsForAccount(database, account), settings, local.localDate);
       if (items.length === 0) continue;
       const prepared = prepareCertificateExpiryDigest(database, {

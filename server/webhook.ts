@@ -3,6 +3,14 @@ import { isIP } from 'node:net';
 import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  canManuallyRetryCertificateExpiryDelivery,
+  CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS,
+  certificateExpiryIdempotencyKey,
+  certificateExpiryRetryDelayMs,
+  shouldRetryCertificateExpiryDelivery
+} from './certificate-expiry.js';
 import { db, getSetting, seal, unseal } from './store.js';
 
 const WEBHOOK_SETTING = 'notifications_webhook_url';
@@ -60,7 +68,7 @@ export async function validateWebhookUrl(value: string, production: boolean) {
   return url;
 }
 
-export export type ProcessWebhookPayload = {
+export type ProcessWebhookPayload = {
   sourceAccount?: { id: string; label: string };
   before: { building: Record<string, unknown>; process: Record<string, unknown> | null } | null;
   after: { building: Record<string, unknown>; process: Record<string, unknown> };
@@ -115,7 +123,8 @@ export type CertificateExpiryDigestPayload = {
   timeZone: string;
   account: { label: string };
   certificates: Array<{
-    buildingReference: string;
+    buildingId: string;
+    buildingName: string;
     certificateType: 'AVCB' | 'CLCB';
     protocol: string;
     validUntil: string;
@@ -237,7 +246,7 @@ export function buildWebhookTestPayload(userId: string): WebhookTestPayload {
   };
 }
 
-export async function deliverWebhook(urlValue: string, payload: WebhookPayload, production: boolean) {
+export async function deliverWebhook(urlValue: string, payload: WebhookPayload, production: boolean, idempotencyKey?: string) {
   const url = await validateWebhookUrl(urlValue, production);
   const target = await resolvePublicAddress(url.hostname);
   const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
@@ -251,7 +260,13 @@ export async function deliverWebhook(urlValue: string, payload: WebhookPayload, 
       method: 'POST',
       path: `${url.pathname}${url.search}`,
       servername: url.protocol === 'https:' && !isIP(url.hostname) ? url.hostname : undefined,
-      headers: { Host: url.host, 'Content-Type': 'application/json', 'Content-Length': body.length, Accept: 'application/json' },
+      headers: {
+        Host: url.host,
+        'Content-Type': 'application/json',
+        'Content-Length': body.length,
+        Accept: 'application/json',
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {})
+      },
       timeout: TIMEOUT_MS,
       rejectUnauthorized: true
     }, (response) => {
@@ -261,7 +276,11 @@ export async function deliverWebhook(urlValue: string, payload: WebhookPayload, 
         else reject(new Error(`Webhook retornou HTTP ${response.statusCode || 'inválido'}.`));
       });
     });
-    request.on('timeout', () => request.destroy(new Error('Tempo limite de entrega do webhook excedido.')));
+    request.on('timeout', () => {
+      const error = new Error('Tempo limite de entrega do webhook excedido.');
+      Object.assign(error, { code: 'ETIMEDOUT' });
+      request.destroy(error);
+    });
     request.on('error', reject);
     request.end(body);
   });
@@ -284,6 +303,7 @@ export type WebhookDeliveryLogItem = {
   createdAt: string;
   lastAttemptAt: string | null;
   deliveredAt: string | null;
+  canResend: boolean;
   attemptHistory: Array<{ source: string; status: string; httpStatus: number | null; error: string; attemptedAt: string }>;
 };
 
@@ -353,6 +373,34 @@ export function createWebhookDeliveryRecord(
   return deliveryId;
 }
 
+type WebhookFailure = {
+  httpStatus: number | null;
+  errorCode: string | null;
+  safeError: string;
+};
+
+function webhookFailure(error: unknown): WebhookFailure {
+  const message = error instanceof Error ? error.message : '';
+  const statusPrefix = 'Webhook retornou HTTP ';
+  const statusCode = message.startsWith(statusPrefix) && message.endsWith('.')
+    ? message.slice(statusPrefix.length, -1)
+    : '';
+  if (statusCode && Number.isInteger(Number(statusCode)) && String(Number(statusCode)) === statusCode) {
+    const httpStatus = Number(statusCode);
+    return { httpStatus, errorCode: null, safeError: `Webhook retornou HTTP ${httpStatus}.` };
+  }
+  const errorCode = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : null;
+  const retryableCodes = ['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'];
+  if (errorCode && retryableCodes.includes(errorCode)) {
+    return { httpStatus: null, errorCode, safeError: `Falha de rede no webhook (${errorCode}).` };
+  }
+  return { httpStatus: null, errorCode: null, safeError: 'Falha de entrega do webhook.' };
+}
+
+const activeWebhookDeliveries = new Set<string>();
+
 export async function deliverWebhookLogged(
   userId: string,
   url: string,
@@ -363,29 +411,67 @@ export async function deliverWebhookLogged(
   sourceConnectionId: string | null = null
 ) {
   const deliveryId = existingDeliveryId ?? createWebhookDeliveryRecord(userId, payload, sourceConnectionId);
-  const attemptAt = new Date().toISOString();
-  db.prepare(`UPDATE webhook_deliveries SET status='sending',attempts=attempts+1,last_attempt_at=?,last_error='',last_http_status=NULL WHERE id=? AND user_id=?`)
-    .run(attemptAt, deliveryId, userId);
+  const deliveryKey = userId + ':' + deliveryId;
+  if (activeWebhookDeliveries.has(deliveryKey)) {
+    return { id: deliveryId, delivered: false, error: 'Este envio já está em andamento.' };
+  }
+  activeWebhookDeliveries.add(deliveryKey);
   try {
-    await deliverWebhook(url, payload, production);
-    db.prepare(`UPDATE webhook_deliveries SET status='delivered',last_http_status=200,last_error='',delivered_at=? WHERE id=? AND user_id=?`)
-      .run(new Date().toISOString(), deliveryId, userId);
-    db.prepare(`INSERT INTO webhook_delivery_attempts (delivery_id,source,status,http_status,error,attempted_at) VALUES (?,?, 'delivered',200,'',?)`)
-      .run(deliveryId, source, attemptAt);
-    return { id: deliveryId, delivered: true, error: null as string | null };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Falha desconhecida na entrega.';
-    const statusCode = /^Webhook retornou HTTP (\d+)\.$/.exec(message)?.[1];
-    const httpStatus = statusCode ? Number(statusCode) : null;
-    const safeError = httpStatus ? `Webhook retornou HTTP ${httpStatus}.` : message.slice(0, 500);
-    db.prepare(`UPDATE webhook_deliveries SET status='failed',last_http_status=?,last_error=? WHERE id=? AND user_id=?`)
-      .run(httpStatus, safeError, deliveryId, userId);
-    db.prepare(`INSERT INTO webhook_delivery_attempts (delivery_id,source,status,http_status,error,attempted_at) VALUES (?,?, 'failed',?,?,?)`)
-      .run(deliveryId, source, httpStatus, safeError, attemptAt);
-    return { id: deliveryId, delivered: false, error: safeError };
+    const isExpiryDigest = isCertificateExpiryDigestPayload(payload);
+    const maxAttemptsPerCall = isExpiryDigest && source === 'automatic' ? 2 : 1;
+    const maxAttemptsTotal = isExpiryDigest ? CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS : Number.MAX_SAFE_INTEGER;
+    for (let callAttempt = 0; callAttempt < maxAttemptsPerCall; callAttempt += 1) {
+      const attemptAt = new Date().toISOString();
+      const previous = db.prepare('SELECT status,attempts,last_attempt_at FROM webhook_deliveries WHERE id=? AND user_id=?')
+        .get(deliveryId, userId) as { status: string; attempts: number; last_attempt_at: string | null } | undefined;
+      if (!previous) return { id: deliveryId, delivered: false, error: 'O envio não foi encontrado.' };
+      const started = db.prepare(`UPDATE webhook_deliveries
+        SET status='sending',attempts=attempts+1,last_attempt_at=?,last_error='',last_http_status=NULL
+        WHERE id=? AND user_id=? AND attempts=? AND status=? AND last_attempt_at IS ?
+          AND (?=0 OR status<>'delivered') AND attempts<?`)
+        .run(attemptAt, deliveryId, userId, Number(previous.attempts), previous.status, previous.last_attempt_at, isExpiryDigest ? 1 : 0, maxAttemptsTotal);
+      if (started.changes !== 1) {
+        return {
+          id: deliveryId,
+          delivered: false,
+          error: isExpiryDigest
+            ? 'O aviso já foi entregue ou atingiu o limite de tentativas.'
+            : 'O envio não foi encontrado ou já está em andamento.'
+        };
+      }
+      const attemptNumber = Number(previous.attempts) + 1;
+      try {
+        await deliverWebhook(
+          url,
+          payload,
+          production,
+          isExpiryDigest ? certificateExpiryIdempotencyKey(payload.eventId) : undefined
+        );
+        db.prepare(`UPDATE webhook_deliveries SET status='delivered',last_http_status=200,last_error='',delivered_at=? WHERE id=? AND user_id=?`)
+          .run(new Date().toISOString(), deliveryId, userId);
+        db.prepare(`INSERT INTO webhook_delivery_attempts (delivery_id,source,status,http_status,error,attempted_at) VALUES (?,?, 'delivered',200,'',?)`)
+          .run(deliveryId, source, attemptAt);
+        return { id: deliveryId, delivered: true, error: null as string | null };
+      } catch (error) {
+        const failure = webhookFailure(error);
+        const retryNow = isExpiryDigest &&
+          source === 'automatic' &&
+          callAttempt + 1 < maxAttemptsPerCall &&
+          shouldRetryCertificateExpiryDelivery(attemptNumber, failure.httpStatus, failure.errorCode);
+        db.prepare(`UPDATE webhook_deliveries SET status='failed',last_http_status=?,last_error=? WHERE id=? AND user_id=?`)
+          .run(failure.httpStatus, failure.safeError, deliveryId, userId);
+        db.prepare(`INSERT INTO webhook_delivery_attempts (delivery_id,source,status,http_status,error,attempted_at) VALUES (?,?, 'failed',?,?,?)`)
+          .run(deliveryId, source, failure.httpStatus, failure.safeError, attemptAt);
+        if (!retryNow) return { id: deliveryId, delivered: false, error: failure.safeError };
+        await sleep(certificateExpiryRetryDelayMs(attemptNumber));
+      }
+    }
+    const lastError = 'O limite de tentativas do aviso de validade foi atingido.';
+    return { id: deliveryId, delivered: false, error: lastError };
+  } finally {
+    activeWebhookDeliveries.delete(deliveryKey);
   }
 }
-
 export function getWebhookDeliveryPayload(userId: string, deliveryId: number): WebhookPayload | undefined {
   const row = db.prepare('SELECT payload_ciphertext FROM webhook_deliveries WHERE id=? AND user_id=?')
     .get(deliveryId, userId) as { payload_ciphertext: string } | undefined;
@@ -414,7 +500,11 @@ export function getWebhookDeliveryLog(userId: string, limit = 100): WebhookDeliv
       buildingName: row.building_name, processId: row.process_id, protocol: row.protocol,
       documents, status: row.status, attempts: row.attempts, lastHttpStatus: row.last_http_status,
       lastError: row.last_error, createdAt: row.created_at, lastAttemptAt: row.last_attempt_at,
-      deliveredAt: row.delivered_at, attemptHistory
+      deliveredAt: row.delivered_at,
+      canResend: row.event !== 'certificate.expiry.digest' || canManuallyRetryCertificateExpiryDelivery(
+        row.status, Number(row.attempts), row.last_attempt_at, new Date()
+      ),
+      attemptHistory
     };
   });
 }
@@ -422,6 +512,13 @@ export function getWebhookDeliveryLog(userId: string, limit = 100): WebhookDeliv
 export async function resendWebhookDelivery(userId: string, deliveryId: number, production: boolean) {
   const payload = getWebhookDeliveryPayload(userId, deliveryId);
   if (!payload) throw new Error('Envio não encontrado no log da sua conta.');
+  if (isCertificateExpiryDigestPayload(payload)) {
+    const row = db.prepare('SELECT status,attempts,last_attempt_at FROM webhook_deliveries WHERE id=? AND user_id=?')
+      .get(deliveryId, userId) as { status: 'sending' | 'failed' | 'delivered'; attempts: number; last_attempt_at: string | null } | undefined;
+    if (!row || !canManuallyRetryCertificateExpiryDelivery(row.status, Number(row.attempts), row.last_attempt_at, new Date())) {
+      throw new Error('O reenvio deste aviso ainda não está liberado ou atingiu o limite de tentativas.');
+    }
+  }
   const url = getSetting(WEBHOOK_SETTING);
   if (!url) throw new Error('Configure o webhook antes de reenviar.');
   return deliverWebhookLogged(userId, url, payload, production, 'manual', deliveryId);
