@@ -123,7 +123,7 @@ export type CertificateExpiryDigestPayload = {
   occurredAt: string;
   localDate: string;
   timeZone: string;
-  account: { label: string };
+  account: { reference: string; label: string };
   certificates: Array<{
     buildingId: string;
     buildingName: string;
