@@ -8,7 +8,7 @@ import OpenAI from 'openai';
 import { Logger } from 'tslog';
 import { countProcessDocuments, deduplicateProcesses, summarizeProcesses, toDashboardProcess } from './dashboard.js';
 import { addSession, clearUserFenixSessionExpired, db, deleteSession, deleteSetting, getSetting, getUserFenixSession, markUserFenixSessionExpired, refreshSession, resolveSession, seal, sealBuffer, setSetting, unseal, unsealBuffer, SESSION_TTL_MS } from './store.js';
-import { addProcessDocumentsToWebhook, computeFenixProcessActions, downloadFenixProtocolReport, FenixError, fenixClientForUser, fenixWriteRegraOf, findFenixTechnicalProjectIdByNumber, getFenixEdificationProfile, getFenixRequestCertificate, getFenixRequestDaeUrl, getFenixRequestNotification, getFenixSapMigrationDetail, getFenixRemanejamentoDetail, getTechnicalProjectBuildingProfile, getTechnicalProjectCertificate, getTechnicalProjectCertificateInfo, getTechnicalProjectDaes, getTechnicalProjectDaePdf, getTechnicalProjectDaeUrl, getTechnicalProjectNotification, getTechnicalProjectProtocolReceipt, getTechnicalProjectProtocolReceiptInfo, inspectFenixSessionCookie, refreshTechnicalProjectDetails, getFenixRequestQueueState, HCAPTCHA_SITE_KEY, listFenixEdificationsForJar, listFenixEdificationsForUser, listFenixRequesterRequests, listFenixSapMigrations, listFenixRemanejamentos, listFenixSurveys, resolveGerarSolicitacaoTipoId, verifyFenixRequesterIdentity, loginFenix, lookupFenixCnae, newSessionId, saveCookieJar, submitFenixTechnicalProject, syncFenixUser, verifyFenixTechnicalProjectSubmission, type FenixBuildingOption, type FenixProcessAction, type FenixProcessMeta } from './fenix.js';
+import { addProcessDocumentsToWebhook, computeFenixProcessActions, detectFenixFrontendVersion, downloadFenixProtocolReport, FenixError, fenixClientForUser, fenixWriteRegraOf, findFenixTechnicalProjectIdByNumber, getFenixEdificationProfile, getFenixRequestCertificate, getFenixRequestDaeUrl, getFenixRequestNotification, getFenixSapMigrationDetail, getFenixRemanejamentoDetail, getTechnicalProjectBuildingProfile, getTechnicalProjectCertificate, getTechnicalProjectCertificateInfo, getTechnicalProjectDaes, getTechnicalProjectDaePdf, getTechnicalProjectDaeUrl, getTechnicalProjectNotification, getTechnicalProjectProtocolReceipt, getTechnicalProjectProtocolReceiptInfo, inspectFenixSessionCookie, refreshTechnicalProjectDetails, getFenixRequestQueueState, HCAPTCHA_SITE_KEY, listFenixEdificationsForJar, listFenixEdificationsForUser, listFenixRequesterRequests, listFenixSapMigrations, listFenixRemanejamentos, listFenixSurveys, resolveGerarSolicitacaoTipoId, verifyFenixRequesterIdentity, loginFenix, lookupFenixCnae, newSessionId, saveCookieJar, submitFenixTechnicalProject, syncFenixUser, verifyFenixTechnicalProjectSubmission, type FenixBuildingOption, type FenixProcessAction, type FenixProcessMeta } from './fenix.js';
 import { acquireDraftSubmissionLock, deleteProjectDraft, getFenixDomains, getProjectDraft, isProjectEditDraft, listProjectDrafts, lookupCnpjAndIt14, runDraftAiAssistant, streamDraftAiAssistant, simulateProjectDraft, updateDraftSimulation, updateDraftSubmission, upsertProjectDraft, type ProjectDraftInput, type ProjectDraftMetadata, type DraftAiAssistantRequest } from './project-drafts.js';
 import { buildFenixTechnicalProjectUpdatePayload, isFenixRequestModifiedError, resolveFenixRequestEditAction, submitFenixTechnicalProjectUpdate, verifyFenixTechnicalProjectUpdate } from './fenix-project-edit.js';
 import { resolveFenixBuildingRemoteId, resolveFenixTechnicalProjectRemoteId } from './fenix-project-edit.js';
@@ -642,7 +642,8 @@ app.post('/api/auth/login', async (req, res) => {
     const message = error instanceof FenixError ? error.message : 'Não foi possível conectar ao Fênix agora.';
     updateProgress(loginProgress.get(progressId)?.stage ?? 0, { status: 'error', error: message }); cleanupProgress();
     logger.warn('Falha ao autenticar no Fênix', { status: error instanceof FenixError ? error.status : undefined, message });
-    return res.status(502).json({ error: message });
+    const status = error instanceof FenixError && error.status === 428 ? 428 : 502;
+    return res.status(status).json({ error: message });
   }
 });
 
@@ -791,7 +792,7 @@ app.post('/api/fenix-session/reauthenticate', requireSession, async (req, res) =
     updateProgress(loginProgress.get(progressId)?.stage ?? 0, { status: 'error', error: message });
     cleanupProgress();
     logger.warn('Falha ao reconectar sessão principal do Fênix', { status: error instanceof FenixError ? error.status : undefined, message });
-    return res.status(error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
+    return res.status(error instanceof FenixError && error.status === 428 ? 428 : error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
   }
 });
 
@@ -841,7 +842,7 @@ app.post('/api/fenix-connections/login', requireSession, async (req, res) => {
     const message = error instanceof FenixError ? error.message : 'Não foi possível conectar essa conta ao Fênix agora.';
     updateProgress(loginProgress.get(progressId)?.stage ?? 0, { status: 'error', error: message }); cleanupProgress();
     logger.warn('Falha ao autenticar uma conexão Fênix adicional', { status: error instanceof FenixError ? error.status : undefined });
-    return res.status(error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
+    return res.status(error instanceof FenixError && error.status === 428 ? 428 : error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
   }
 });
 
@@ -1025,7 +1026,7 @@ app.post('/api/fenix-connections/:id/reauthenticate', requireSession, async (req
     return res.json({ ok: true, label: connection.label });
   } catch (error) {
     const message = error instanceof FenixError ? error.message : 'Não foi possível reconectar essa conta agora.';
-    return res.status(error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
+    return res.status(error instanceof FenixError && error.status === 428 ? 428 : error instanceof FenixError && error.status === 429 ? 429 : 502).json({ error: message });
   }
 });
 
@@ -4965,6 +4966,8 @@ async function runDueSyncs() {
     }
   }
 }
+void detectFenixFrontendVersion({ forceRefresh: true });
+const fenixVersionTimer = setInterval(() => void detectFenixFrontendVersion({ forceRefresh: true }), 10 * 60_000);
 const startupSyncTimer = setTimeout(() => void runDueSyncs(), 10_000);
 const syncTimer = setInterval(() => void runDueSyncs(), 60_000);
 const pushDeliveryTimer = setInterval(() => {
@@ -4974,6 +4977,7 @@ const pushDeliveryTimer = setInterval(() => {
 function shutdown() {
   clearInterval(syncTimer);
   clearInterval(pushDeliveryTimer);
+  clearInterval(fenixVersionTimer);
   clearTimeout(startupSyncTimer);
   server.close(() => { db.close(); process.exit(0); });
 }
