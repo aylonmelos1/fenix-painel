@@ -2,6 +2,7 @@ import './env.js';
 import { isProductionEnv, serverPort } from './core/config.js';
 import { COOKIE_NAME, clearSessionCookie, readCookie, sessionGate, setSessionCookie } from './core/auth.js';
 import { createRateLimiter, installHttpMiddleware } from './core/http.js';
+import { HttpError, errorHandler } from './core/errors.js';
 import express, { type Request, type Response } from 'express';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -108,11 +109,11 @@ function ownedProcess(ownerUserId: string, processId: string, buildingId: string
 function linkedOdooProject(ownerUserId: string, buildingId: string) {
   return db.prepare('SELECT odoo_project_id FROM odoo_project_links WHERE owner_user_id=? AND building_id=?').get(ownerUserId, buildingId) as { odoo_project_id: number } | undefined;
 }
-function sendOdooError(res: Response, error: unknown) {
-  if (error instanceof OdooApiError) return res.status(error.httpStatus).json({ error: error.message });
-  if (error instanceof FenixError) return res.status(error.status === 404 ? 404 : error.status === 413 ? 413 : 502).json({ error: error.message });
+function odooHttpError(error: unknown) {
+  if (error instanceof OdooApiError) return new HttpError(error.httpStatus, error.message);
+  if (error instanceof FenixError) return new HttpError(error.status === 404 ? 404 : error.status === 413 ? 413 : 502, error.message);
   logger.warn('Falha na integração Odoo', { errorName: error instanceof Error ? error.name : 'unknown' });
-  return res.status(502).json({ error: 'Não foi possível concluir a operação na Odoo. Tente novamente.' });
+  return new HttpError(502, 'Não foi possível concluir a operação na Odoo. Tente novamente.');
 }
 function parseOdooUploadPayload(req: Request): { fields: Record<string, unknown>; files: OdooUploadFile[] } {
   if (!Buffer.isBuffer(req.body)) return { fields: req.body && typeof req.body === 'object' ? req.body as Record<string, unknown> : {}, files: [] };
@@ -534,7 +535,7 @@ app.get('/api/auth/login/progress/:id', (req, res) => {
   return res.json(progress);
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', async (req, res, next) => {
   const email = String(req.body?.email || '').trim();
   const password = String(req.body?.password || '');
   const hcaptchaToken = String(req.body?.hcaptchaToken || '');
@@ -605,7 +606,7 @@ app.post('/api/auth/login', async (req, res) => {
     updateProgress(loginProgress.get(progressId)?.stage ?? 0, { status: 'error', error: message }); cleanupProgress();
     logger.warn('Falha ao autenticar no Fênix', { status: error instanceof FenixError ? error.status : undefined, message });
     const status = error instanceof FenixError && error.status === 428 ? 428 : 502;
-    return res.status(status).json({ error: message });
+    return next(new HttpError(status, message));
   }
 });
 
@@ -1010,14 +1011,14 @@ app.get('/api/fenix-domains', (_req, res) => {
   }
 });
 
-app.get('/api/fenix-cnae/:code', async (req, res) => {
+app.get('/api/fenix-cnae/:code', async (req, res, next) => {
   try {
     const result = await lookupFenixCnae(res.locals.user.id, String(req.params.code || ''));
     res.json(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Não foi possível consultar o CNAE.';
     const status = error instanceof FenixError && error.status ? error.status : 502;
-    res.status(status).json({ error: message });
+    next(new HttpError(status, message));
   }
 });
 
@@ -1045,7 +1046,7 @@ function resolveFenixUserId(user: { id: string; fenix_user_id?: string | null })
 const cnpjRateLimiter = createRateLimiter({ max: 20 });
 const draftAiRateLimiter = createRateLimiter({ max: 25 });
 
-app.get('/api/cnpj-it14/:cnpj', cnpjRateLimiter, async (req, res) => {
+app.get('/api/cnpj-it14/:cnpj', cnpjRateLimiter, async (req, res, next) => {
   try {
     const rawCnpj = String(req.params.cnpj || '');
     const cleanCnpj = rawCnpj.replace(/\D/g, '');
@@ -1061,21 +1062,21 @@ app.get('/api/cnpj-it14/:cnpj', cnpjRateLimiter, async (req, res) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Não foi possível consultar o CNPJ no IT-14.';
     const status = message.includes('14 dígitos') ? 400 : 502;
-    res.status(status).json({ error: message });
+    next(new HttpError(status, message));
   }
 });
 
-app.get('/api/drafts', (_req, res) => {
+app.get('/api/drafts', (_req, res, next) => {
   try {
     const drafts = listProjectDrafts(res.locals.user.id);
     res.json({ drafts });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Falha ao listar rascunhos.';
-    res.status(500).json({ error: message });
+    next(new HttpError(500, message));
   }
 });
 
-app.get('/api/drafts/:id', (req, res) => {
+app.get('/api/drafts/:id', (req, res, next) => {
   try {
     const draft = getProjectDraft(res.locals.user.id, String(req.params.id || ''));
     if (!draft) {
@@ -1084,11 +1085,11 @@ app.get('/api/drafts/:id', (req, res) => {
     return res.json({ ok: true, draft });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Falha ao consultar rascunho.';
-    return res.status(500).json({ error: message });
+    return next(new HttpError(500, message));
   }
 });
 
-app.post('/api/drafts', (req, res) => {
+app.post('/api/drafts', (req, res, next) => {
   try {
     const input = (req.body?.data || req.body) as ProjectDraftInput;
     const fenixUserId = resolveFenixUserId(res.locals.user);
@@ -1098,11 +1099,11 @@ app.post('/api/drafts', (req, res) => {
     res.status(201).json({ draft: updated, validation });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Falha ao salvar rascunho.';
-    res.status(500).json({ error: message });
+    next(new HttpError(500, message));
   }
 });
 
-app.delete('/api/drafts/:id', (req, res) => {
+app.delete('/api/drafts/:id', (req, res, next) => {
   try {
     const id = String(req.params.id);
     const deleted = deleteProjectDraft(res.locals.user.id, id);
@@ -1115,11 +1116,11 @@ app.delete('/api/drafts/:id', (req, res) => {
     res.json({ ok: deleted });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Falha ao excluir rascunho.';
-    res.status(500).json({ error: message });
+    next(new HttpError(500, message));
   }
 });
 
-app.post('/api/drafts/:id/simulate', (req, res) => {
+app.post('/api/drafts/:id/simulate', (req, res, next) => {
   try {
     const draft = getProjectDraft(res.locals.user.id, String(req.params.id));
     if (!draft) {
@@ -1155,11 +1156,11 @@ app.post('/api/drafts/:id/simulate', (req, res) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Falha ao executar simulação.';
-    res.status(500).json({ error: message });
+    next(new HttpError(500, message));
   }
 });
 
-app.post('/api/drafts/:id/submit', async (req, res) => {
+app.post('/api/drafts/:id/submit', async (req, res, next) => {
   try {
     const draft = getProjectDraft(res.locals.user.id, String(req.params.id));
     if (!draft) {
@@ -1335,7 +1336,7 @@ app.post('/api/drafts/:id/submit', async (req, res) => {
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Falha ao processar envio do projeto.';
-    res.status(500).json({ error: message });
+    next(new HttpError(500, message));
   }
 });
 
@@ -1660,7 +1661,7 @@ async function resolveAiAssistantRequest(req: Request, res: Response): Promise<D
   };
 }
 
-app.post('/api/drafts/ai-assistant', draftAiRateLimiter, async (req, res) => {
+app.post('/api/drafts/ai-assistant', draftAiRateLimiter, async (req, res, next) => {
   try {
     const message = String(req.body?.message || '').trim();
     if (!message) {
@@ -1671,7 +1672,7 @@ app.post('/api/drafts/ai-assistant', draftAiRateLimiter, async (req, res) => {
     res.json(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Falha ao processar solicitação no copiloto de IA.';
-    res.status(500).json({ error: message });
+    next(new HttpError(500, message));
   }
 });
 
@@ -1731,7 +1732,7 @@ app.get('/api/fenix/list-filter-schema', (_req, res) => {
   });
 });
 
-app.get('/api/requests', (req, res) => {
+app.get('/api/requests', (req, res, next) => {
   try {
     const sourceUserIds = dataUserIds(res.locals.user.id);
     const requests = db.prepare(`SELECT r.id,r.process_id,r.remote_id,r.remote_building_id,r.building_id,r.building_reference,r.municipality,
@@ -1766,7 +1767,7 @@ app.get('/api/requests', (req, res) => {
     return res.json({ requests: filtered });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Falha ao listar solicitações sincronizadas.';
-    return res.status(500).json({ error: message });
+    return next(new HttpError(500, message));
   }
 });
 
@@ -1857,13 +1858,13 @@ async function resolveVerifiedRequesterRequest(ownerUserId: string, localRequest
   return { local, client, official: officialRowsMatching[0], officialRows, actualFenixUserId };
 }
 
-function sendVerifiedRequesterReadError(res: Response, error: unknown, logMessage: string) {
+function verifiedRequesterReadError(error: unknown, logMessage: string) {
   const upstreamStatus = error instanceof FenixError ? Number(error.status) : 0;
-  if ([401, 403, 419].includes(upstreamStatus)) return res.status(409).json({ error: 'Reconecte a conta Fênix para consultar esta solicitação.' });
-  if (upstreamStatus === 404) return res.status(404).json({ error: 'Solicitação não encontrada.' });
-  if (upstreamStatus === 409) return res.status(409).json({ error: error instanceof Error ? error.message : 'Não foi possível confirmar a solicitação.' });
+  if ([401, 403, 419].includes(upstreamStatus)) return new HttpError(409, 'Reconecte a conta Fênix para consultar esta solicitação.');
+  if (upstreamStatus === 404) return new HttpError(404, 'Solicitação não encontrada.');
+  if (upstreamStatus === 409) return new HttpError(409, error instanceof Error ? error.message : 'Não foi possível confirmar a solicitação.');
   logger.warn(logMessage, { status: upstreamStatus || undefined });
-  return res.status(upstreamStatus === 429 ? 429 : 502).json({ error: 'Não foi possível consultar a solicitação no Fênix agora.' });
+  return new HttpError(upstreamStatus === 429 ? 429 : 502, 'Não foi possível consultar a solicitação no Fênix agora.');
 }
 
 function numericFenixId(value: unknown): string {
@@ -1906,7 +1907,7 @@ function requesterDaeDto(row: any) {
   };
 }
 
-app.get('/api/requests/:localRequestId/official-summary', async (req, res) => {
+app.get('/api/requests/:localRequestId/official-summary', async (req, res, next) => {
   if (res.locals.user.demo) return res.status(403).json({ error: 'A consulta oficial está disponível para contas Fênix conectadas.' });
   try {
     const verified = await resolveVerifiedRequesterRequest(res.locals.user.id, String(req.params.localRequestId || ''));
@@ -1944,11 +1945,11 @@ app.get('/api/requests/:localRequestId/official-summary', async (req, res) => {
       readAt: new Date().toISOString()
     });
   } catch (error) {
-    return sendVerifiedRequesterReadError(res, error, 'Falha ao atualizar solicitação oficial da conta');
+    return next(verifiedRequesterReadError(error, 'Falha ao atualizar solicitação oficial da conta'));
   }
 });
 
-app.get('/api/requests/:localRequestId/payments', async (req, res) => {
+app.get('/api/requests/:localRequestId/payments', async (req, res, next) => {
   if (res.locals.user.demo) return res.status(403).json({ error: 'A consulta oficial está disponível para contas Fênix conectadas.' });
   try {
     const verified = await resolveVerifiedRequesterRequest(res.locals.user.id, String(req.params.localRequestId || ''));
@@ -1976,11 +1977,11 @@ app.get('/api/requests/:localRequestId/payments', async (req, res) => {
       .map(requesterDaeDto);
     return res.json({ daes, readAt: new Date().toISOString() });
   } catch (error) {
-    return sendVerifiedRequesterReadError(res, error, 'Falha ao consultar DAEs da solicitação oficial');
+    return next(verifiedRequesterReadError(error, 'Falha ao consultar DAEs da solicitação oficial'));
   }
 });
 
-app.get('/api/requests/:localRequestId/payments/:daeId/open', async (req, res) => {
+app.get('/api/requests/:localRequestId/payments/:daeId/open', async (req, res, next) => {
   if (res.locals.user.demo) return res.status(403).json({ error: 'DAEs oficiais não estão disponíveis no ambiente demonstrativo.' });
   const daeId = numericFenixId(req.params.daeId);
   if (!daeId) return res.status(404).json({ error: 'Documento DAE não encontrado.' });
@@ -1988,7 +1989,7 @@ app.get('/api/requests/:localRequestId/payments/:daeId/open', async (req, res) =
   try {
     verified = await resolveVerifiedRequesterRequest(res.locals.user.id, String(req.params.localRequestId || ''));
   } catch (error) {
-    return sendVerifiedRequesterReadError(res, error, 'Falha ao validar solicitação para abrir DAE oficial');
+    return next(verifiedRequesterReadError(error, 'Falha ao validar solicitação para abrir DAE oficial'));
   }
   const solicitationId = numericFenixId(fenixRecordValue(verified.official, ['solicitacao_id']));
   if (!solicitationId || numericFenixLinks(verified.official, ['solicitacao_id']).identifiers.length !== 1
@@ -2009,13 +2010,13 @@ app.get('/api/requests/:localRequestId/payments/:daeId/open', async (req, res) =
   }
 });
 
-app.get('/api/requests/:localRequestId/project-details', async (req, res) => {
+app.get('/api/requests/:localRequestId/project-details', async (req, res, next) => {
   if (res.locals.user.demo) return res.status(403).json({ error: 'A consulta oficial está disponível para contas Fênix conectadas.' });
   let verified: VerifiedRequesterRequest;
   try {
     verified = await resolveVerifiedRequesterRequest(res.locals.user.id, String(req.params.localRequestId || ''));
   } catch (error) {
-    return sendVerifiedRequesterReadError(res, error, 'Falha ao validar solicitação para consultar projeto oficial');
+    return next(verifiedRequesterReadError(error, 'Falha ao validar solicitação para consultar projeto oficial'));
   }
 
   try {
@@ -2839,24 +2840,24 @@ app.get('/api/buildings/:buildingId/odoo', (req, res) => {
   const linked = linkedOdooProject(user.id, buildingId);
   return res.json({ configured: isOdooConfigured(), projectId: linked?.odoo_project_id || null, buildingReference: building.reference, reason: isOdooConfigured() ? null : 'not_configured' });
 });
-app.get('/api/buildings/:buildingId/odoo/suggestions', async (req, res) => {
+app.get('/api/buildings/:buildingId/odoo/suggestions', async (req, res, next) => {
   const user = res.locals.user;
   const building = ownedBuilding(user.id, String(req.params.buildingId || ''));
   if (!building) return res.status(404).json({ error: 'Edificação não encontrada.' });
   if (user.demo) return res.status(403).json({ error: 'A integração Odoo está disponível nas contas conectadas.' });
   try { return res.json({ queryName: building.reference, projects: await findOdooProjectSuggestions(building.reference) }); }
-  catch (error) { return sendOdooError(res, error); }
+  catch (error) { return next(odooHttpError(error)); }
 });
-app.get('/api/buildings/:buildingId/odoo/assignees', async (req, res) => {
+app.get('/api/buildings/:buildingId/odoo/assignees', async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
   if (user.demo) return res.status(403).json({ error: 'A integração Odoo está disponível nas contas conectadas.' });
   if (!linkedOdooProject(user.id, buildingId)) return res.status(409).json({ error: 'Vincule um projeto Odoo antes de carregar os responsáveis.' });
   try { return res.json({ users: await getOdooActivityAssignees() }); }
-  catch (error) { return sendOdooError(res, error); }
+  catch (error) { return next(odooHttpError(error)); }
 });
-app.get('/api/buildings/:buildingId/odoo/people', async (req, res) => {
+app.get('/api/buildings/:buildingId/odoo/people', async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -2865,9 +2866,9 @@ app.get('/api/buildings/:buildingId/odoo/people', async (req, res) => {
   const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (query.length < 2) return res.json({ people: [] });
   try { return res.json({ people: await searchOdooMentionPeople(query) }); }
-  catch (error) { return sendOdooError(res, error); }
+  catch (error) { return next(odooHttpError(error)); }
 });
-app.get('/api/buildings/:buildingId/odoo/preview/:projectId', async (req, res) => {
+app.get('/api/buildings/:buildingId/odoo/preview/:projectId', async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -2878,9 +2879,9 @@ app.get('/api/buildings/:buildingId/odoo/preview/:projectId', async (req, res) =
     const snapshot = await getOdooProject(projectId);
     if (!snapshot) return res.status(404).json({ error: `O projeto ${projectId} não foi encontrado ou não está acessível para a integração.` });
     return res.json(snapshot);
-  } catch (error) { return sendOdooError(res, error); }
+  } catch (error) { return next(odooHttpError(error)); }
 });
-app.get('/api/buildings/:buildingId/odoo/project', async (req, res) => {
+app.get('/api/buildings/:buildingId/odoo/project', async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -2891,9 +2892,9 @@ app.get('/api/buildings/:buildingId/odoo/project', async (req, res) => {
     const snapshot = await getOdooProject(linked.odoo_project_id);
     if (!snapshot) return res.status(404).json({ error: `O projeto ${linked.odoo_project_id} não foi encontrado ou não está acessível para a integração.` });
     return res.json(snapshot);
-  } catch (error) { return sendOdooError(res, error); }
+  } catch (error) { return next(odooHttpError(error)); }
 });
-app.put('/api/buildings/:buildingId/odoo/project', async (req, res) => {
+app.put('/api/buildings/:buildingId/odoo/project', async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -2907,9 +2908,9 @@ app.put('/api/buildings/:buildingId/odoo/project', async (req, res) => {
       ON CONFLICT(owner_user_id,building_id) DO UPDATE SET odoo_project_id=excluded.odoo_project_id,updated_at=excluded.updated_at`)
       .run(user.id, buildingId, projectId, now, now);
     return res.json({ projectId });
-  } catch (error) { return sendOdooError(res, error); }
+  } catch (error) { return next(odooHttpError(error)); }
 });
-app.get('/api/buildings/:buildingId/odoo/stages', async (req, res) => {
+app.get('/api/buildings/:buildingId/odoo/stages', async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -2917,9 +2918,9 @@ app.get('/api/buildings/:buildingId/odoo/stages', async (req, res) => {
   const linked = linkedOdooProject(user.id, buildingId);
   if (!linked) return res.status(409).json({ error: 'Vincule um projeto Odoo antes de consultar as etapas.' });
   try { return res.json({ stages: await getOdooProjectStages(linked.odoo_project_id) }); }
-  catch (error) { return sendOdooError(res, error); }
+  catch (error) { return next(odooHttpError(error)); }
 });
-app.put('/api/buildings/:buildingId/odoo/stage', async (req, res) => {
+app.put('/api/buildings/:buildingId/odoo/stage', async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -2929,9 +2930,9 @@ app.put('/api/buildings/:buildingId/odoo/stage', async (req, res) => {
   const stageId = validOdooProjectId(req.body?.stageId);
   if (!stageId) return res.status(400).json({ error: 'Informe uma etapa Odoo válida.' });
   try { return res.json(await setOdooProjectStage(linked.odoo_project_id, stageId)); }
-  catch (error) { return sendOdooError(res, error); }
+  catch (error) { return next(odooHttpError(error)); }
 });
-app.post('/api/buildings/:buildingId/odoo/notes', express.raw({ type: 'multipart/form-data', limit: '15mb' }), async (req, res) => {
+app.post('/api/buildings/:buildingId/odoo/notes', express.raw({ type: 'multipart/form-data', limit: '15mb' }), async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -2953,9 +2954,9 @@ app.post('/api/buildings/:buildingId/odoo/notes', express.raw({ type: 'multipart
     if (!Array.isArray(partnerIds) || partnerIds.length > 20 || partnerIds.some((id) => !Number.isSafeInteger(Number(id)) || Number(id) < 1)) return res.status(400).json({ error: 'A lista de pessoas mencionadas está inválida.' });
     return res.json(await createOdooInternalNote(linked.odoo_project_id, body, requestId, authorPartnerId, partnerIds.map(Number), payload.files));
   }
-  catch (error) { return sendOdooError(res, error); }
+  catch (error) { return next(odooHttpError(error)); }
 });
-app.post('/api/buildings/:buildingId/odoo/activities', express.raw({ type: 'multipart/form-data', limit: '15mb' }), async (req, res) => {
+app.post('/api/buildings/:buildingId/odoo/activities', express.raw({ type: 'multipart/form-data', limit: '15mb' }), async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -2978,9 +2979,9 @@ app.post('/api/buildings/:buildingId/odoo/activities', express.raw({ type: 'mult
     if (!parsedDeadline || parsedDeadline.toISOString().slice(0, 10) !== deadline) return res.status(400).json({ error: 'Informe uma data limite válida.' });
     return res.json(await createOdooActivity(linked.odoo_project_id, activityTypeId, assigneeId, summary, note, deadline, payload.files));
   }
-  catch (error) { return sendOdooError(res, error); }
+  catch (error) { return next(odooHttpError(error)); }
 });
-app.put('/api/buildings/:buildingId/odoo/activities/:activityId', express.raw({ type: 'multipart/form-data', limit: '15mb' }), async (req, res) => {
+app.put('/api/buildings/:buildingId/odoo/activities/:activityId', express.raw({ type: 'multipart/form-data', limit: '15mb' }), async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -3005,9 +3006,9 @@ app.put('/api/buildings/:buildingId/odoo/activities/:activityId', express.raw({ 
     if (!parsedDeadline || parsedDeadline.toISOString().slice(0, 10) !== deadline) return res.status(400).json({ error: 'Informe uma data limite válida.' });
     return res.json(await updateOdooActivity(linked.odoo_project_id, activityId, activityTypeId, assigneeId, summary, note, deadline, payload.files));
   }
-  catch (error) { return sendOdooError(res, error); }
+  catch (error) { return next(odooHttpError(error)); }
 });
-app.get('/api/buildings/:buildingId/odoo/attachments/:attachmentId', async (req, res) => {
+app.get('/api/buildings/:buildingId/odoo/attachments/:attachmentId', async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -3028,9 +3029,9 @@ app.get('/api/buildings/:buildingId/odoo/attachments/:attachmentId', async (req,
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.send(file.content);
-  } catch (error) { return sendOdooError(res, error); }
+  } catch (error) { return next(odooHttpError(error)); }
 });
-app.post('/api/buildings/:buildingId/odoo/attachment-previews', async (req, res) => {
+app.post('/api/buildings/:buildingId/odoo/attachment-previews', async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -3042,9 +3043,9 @@ app.post('/api/buildings/:buildingId/odoo/attachment-previews', async (req, res)
   const ids = [...new Set(rawIds.map(validOdooProjectId).filter((id): id is number => id !== null))];
   if (ids.length !== rawIds.length) return res.status(400).json({ error: 'A lista de arquivos para prévia é inválida.' });
   try { return res.json({ previews: await getOdooProjectAttachmentPreviews(linked.odoo_project_id, ids) }); }
-  catch (error) { return sendOdooError(res, error); }
+  catch (error) { return next(odooHttpError(error)); }
 });
-app.post('/api/buildings/:buildingId/odoo/documents', async (req, res) => {
+app.post('/api/buildings/:buildingId/odoo/documents', async (req, res, next) => {
   const user = res.locals.user;
   const buildingId = String(req.params.buildingId || '');
   if (!ownedBuilding(user.id, buildingId)) return res.status(404).json({ error: 'Edificação não encontrada.' });
@@ -3058,7 +3059,7 @@ app.post('/api/buildings/:buildingId/odoo/documents', async (req, res) => {
   try {
     const file = await getFenixDocumentForOdoo(user.id, buildingId, processId, kind, daeId);
     return res.json(await attachOdooDocument(linked.odoo_project_id, { name: file.filename, content: file.content }, file.reference, file.documentContext));
-  } catch (error) { return sendOdooError(res, error); }
+  } catch (error) { return next(odooHttpError(error)); }
 });
 app.get('/api/buildings/:buildingId/documents', (req, res) => {
   const user = res.locals.user;
@@ -4611,21 +4612,21 @@ app.get('/api/settings/odoo', (_req, res) => {
   if (res.locals.user.demo) return res.json({ configured: false, apiKeyConfigured: false, url: '', database: '', reason: 'demo' });
   return res.json(getOdooSettingsStatus());
 });
-app.post('/api/settings/odoo/test', async (req, res) => {
+app.post('/api/settings/odoo/test', async (req, res, next) => {
   if (res.locals.user.demo) return res.status(403).json({ error: 'Configure a integração Odoo na conta Fênix da empresa.' });
   try {
     const config = prepareOdooConfiguration({ url: req.body?.url, database: req.body?.database, apiKey: req.body?.apiKey });
     await verifyOdooConfiguration(config);
     return res.json({ ok: true, message: 'Conexão com a Odoo validada.' });
-  } catch (error) { return sendOdooError(res, error); }
+  } catch (error) { return next(odooHttpError(error)); }
 });
-app.put('/api/settings/odoo', (req, res) => {
+app.put('/api/settings/odoo', (req, res, next) => {
   if (res.locals.user.demo) return res.status(403).json({ error: 'Configure a integração Odoo na conta Fênix da empresa.' });
   try {
     const config = prepareOdooConfiguration({ url: req.body?.url, database: req.body?.database, apiKey: req.body?.apiKey });
     saveOdooConfiguration(config);
     return res.json(getOdooSettingsStatus());
-  } catch (error) { return sendOdooError(res, error); }
+  } catch (error) { return next(odooHttpError(error)); }
 });
 app.delete('/api/settings/odoo', (req, res) => {
   if (res.locals.user.demo) return res.status(403).json({ error: 'A integração Odoo só pode ser removida na conta Fênix da empresa.' });
@@ -4851,6 +4852,8 @@ if (isProduction) {
     app.get('*', (_req, res) => res.sendFile(join(webDist, 'index.html')));
   }
 }
+
+app.use(errorHandler);
 
 const server = app.listen(port, '127.0.0.1', () => logger.info(`Fênix Painel disponível localmente na porta ${port}`));
 async function runDueSyncs() {
