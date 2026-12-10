@@ -308,7 +308,7 @@ export function selectEligibleCertificateExpiryAccounts(
       key: `connection:${connection.id}`,
       dataUserId: connection.dataUserId,
       connectionId: connection.id,
-      label: protocolLabel(connection.label) || 'Conta conectada'
+      label: 'Conta conectada'
     });
   }
   return accounts;
@@ -350,7 +350,7 @@ function payloadForDigest(input: DigestPreparation, items: CertificateExpiryItem
     occurredAt: input.occurredAt,
     localDate: input.localDate,
     timeZone: input.timeZone,
-    account: { label: input.account.label },
+    account: { reference: input.account.key, label: input.account.label },
     certificates: items.map(({ buildingId, buildingName, certificateType, protocol, validUntil, daysRemaining, thresholdDays }) => ({
       buildingId, buildingName, certificateType, protocol, validUntil, daysRemaining, thresholdDays
     }))
