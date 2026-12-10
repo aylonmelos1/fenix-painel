@@ -6,6 +6,7 @@ import {
   buildCertificateExpiryItems,
   canManuallyRetryCertificateExpiryDelivery,
   certificateExpiryDeferredRetryDelayMs,
+  certificateExpiryDeliveryLogSummary,
   certificateExpiryIdempotencyKey,
   certificateExpiryRetryDelayMs,
   certificateExpirySettingsFromStored,
@@ -23,6 +24,7 @@ import {
   shouldRetryCertificateExpiryDelivery
 } from './certificate-expiry.js';
 import type { WebhookPayload } from './webhook.js';
+import { sanitizeWebhookFailure } from './webhook-failure.js';
 
 const Database = createRequire(import.meta.url)('better-sqlite3') as typeof DatabaseConstructor;
 const baseSettings = { days: [30], time: '08:00', timeZone: 'America/Bahia', includePrimary: true };
@@ -247,8 +249,10 @@ export function registerCertificateExpiryTests(register: typeof test): void {
       }
     };
     const now = new Date('2027-05-01T11:00:00.000Z');
-    await dispatchDueCertificateExpiryDigests(database, 'owner', baseSettings, 'https://example.test/hook', true, now, adapters);
-    await dispatchDueCertificateExpiryDigests(database, 'owner', baseSettings, 'https://example.test/hook', true, now, adapters);
+    await Promise.all([
+      dispatchDueCertificateExpiryDigests(database, 'owner', baseSettings, 'https://example.test/hook', true, now, adapters),
+      dispatchDueCertificateExpiryDigests(database, 'owner', baseSettings, 'https://example.test/hook', true, now, adapters)
+    ]);
     assert.equal(sent.length, 3);
     assert.deepEqual(sent.map((entry) => entry.sourceConnectionId).sort(), [null, 'conn-1', 'conn-2']);
     const protocols = sent.map((entry) => {
@@ -339,11 +343,32 @@ export function registerCertificateExpiryTests(register: typeof test): void {
       { buildingId: 'building-a', buildingName: 'Edificação A', protocol: 'PROTO-A' },
       { buildingId: 'building-b', buildingName: 'Edificação B', protocol: 'PROTO-B' }
     ]);
+    const logSummary = certificateExpiryDeliveryLogSummary(result.payload);
+    assert.equal(logSummary.event, 'certificate.expiry.digest');
+    assert.equal(logSummary.buildingName, result.payload.account.label);
+    assert.equal(logSummary.protocol, '2 certificado(s)');
+    assert.doesNotMatch(JSON.stringify(logSummary), /Endereço Completo Sentinela|Outro Endereço Sentinela|address|email|cpf|cookie|token|base64|pdf/i);
     assert.doesNotMatch(JSON.stringify(result.payload), /Endereço Completo Sentinela|Outro Endereço Sentinela|address|email|cpf|cookie|token|base64|pdf/i);
     database.close();
   });
 
-  register('D16 falha da última sincronização impede digest enganoso e não abre retry', async () => {
+  register('D16 sincronização falha bloqueia digest e erro do webhook fica sanitizado', async () => {
+    const rejected = sanitizeWebhookFailure(new Error('Webhook retornou HTTP 503.'));
+    assert.deepEqual(rejected, {
+      httpStatus: 503,
+      errorCode: null,
+      safeError: 'Webhook retornou HTTP 503.'
+    });
+    const responseBody = 'Resposta bruta sintética com cpf, cookie e token';
+    const sanitized = sanitizeWebhookFailure(Object.assign(new Error('Falha inesperada.'), { responseBody }));
+    assert.deepEqual(sanitized, {
+      httpStatus: null,
+      errorCode: null,
+      safeError: 'Falha de entrega do webhook.'
+    });
+    assert.doesNotMatch(JSON.stringify(sanitized), /Resposta bruta sintética|cpf|cookie|token/i);
+    assert.equal(shouldRetryCertificateExpiryDelivery(1, rejected.httpStatus, rejected.errorCode), true);
+    assert.equal(shouldRetryCertificateExpiryDelivery(4, rejected.httpStatus, rejected.errorCode), false);
     const database = dispatchDatabase();
     insertSync(database, 'owner', 'error');
     insertBuildingAndProcess(database, 'owner', null, 'building-1', 'Edificação', 'process-1', 'P-1');
