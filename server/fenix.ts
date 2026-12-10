@@ -921,7 +921,7 @@ export interface FenixProcessAction {
   eligibility?: 'oficial-permitida' | 'oficial-bloqueada' | 'heuristica-nao-confirmada' | 'heuristica-bloqueada';
 }
 
-export export function extractFenixMeta(process: any): FenixProcessMeta {
+export function extractFenixMeta(process: any): FenixProcessMeta {
   if (!process || typeof process !== 'object') return {};
   const numOrNull = (v: unknown): number | null => {
     const n = Number(v);
