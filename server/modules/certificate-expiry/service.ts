@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError } from '../../core/errors.js';
-import { DIGEST_EVENT, type AccountRef, type CertificateExpiryRepository, type DeliverySource, type DeliveryState, type DigestItemRecord } from './repository.js';
+import { DIGEST_EVENT, type AccountRef, type BuildingSource, type CertificateExpiryRepository, type DeliverySource, type DeliveryState, type DigestItemRecord } from './repository.js';
 
 export const MAX_AUTOMATIC_ATTEMPTS = 4;
 export const IMMEDIATE_RETRY_MS = 250;
@@ -144,7 +144,53 @@ export function isRetryDue(state: DeliveryState, now: Date, inFlight: boolean) {
   return Number.isFinite(last) && now.getTime() >= last + scheduledRetryDelayMs(state.automaticAttempts);
 }
 
+export type ClientAddress = { street: string | null; number: string | null; complement: string | null; district: string | null; city: string | null; state: string | null; zipCode: string | null };
+export type ClientPerson = { name: string | null; document: string | null; email: string | null; phone: string | null; personType: string | null };
+export type ClientOdoo = { projectId: number; partnerId: number | null; partnerName: string | null };
+export type ClientContext = {
+  address: ClientAddress;
+  owner: ClientPerson | null;
+  usageResponsible: ClientPerson | null;
+  usageResponsibleSameAsOwner: boolean | null;
+  odoo: ClientOdoo | null;
+};
+export type FenixClientData = { proprietario?: unknown; responsavel?: unknown; sameAsOwner?: unknown };
+
+const text = (value: unknown, max = 200) => typeof value === 'string' || typeof value === 'number' ? clean(String(value), max) || null : null;
+
+function addressFrom(payloadText: string | undefined): ClientAddress {
+  let address: Record<string, unknown> = {};
+  try {
+    const payload: unknown = JSON.parse(payloadText ?? '{}');
+    if (isRecord(payload) && isRecord(payload.address)) address = payload.address;
+  } catch {}
+  return {
+    street: text(address.public_place), number: text(address.number, 40), complement: text(address.complement), district: text(address.district),
+    city: text(address.county), state: text(address.state, 40), zipCode: text(address.zip_code, 40)
+  };
+}
+
+function personFrom(value: unknown, keys: [string, string, string, string, string]): ClientPerson | null {
+  if (!isRecord(value)) return null;
+  const [name, document, email, phone, personType] = keys.map((key) => text(value[key])) as [string | null, string | null, string | null, string | null, string | null];
+  const person = { name, document, email, phone, personType };
+  return Object.values(person).some(Boolean) ? person : null;
+}
+
+const isTrue = (value: unknown) => value === true || value === 1 || value === '1' || value === 'true';
+
+export function clientFromFenix(data: FenixClientData | null) {
+  if (!data) return { owner: null, usageResponsible: null, usageResponsibleSameAsOwner: null };
+  const owner = personFrom(data.proprietario, ['nome_proprietario', 'cpf_cnpj_prop', 'email_proprietario', 'tel_proprietario', 'tipo_pessoa_prop']);
+  const same = isTrue(data.sameAsOwner);
+  const usageResponsible = same ? null : personFrom(data.responsavel, ['nome_responsavel', 'cpf_cnpj_resp', 'email_responsavel_uso', 'tel_responsavel_uso', 'tipo_pessoa_resp']);
+  return { owner, usageResponsible, usageResponsibleSameAsOwner: same };
+}
+
 export type ServiceDeps = {
+  fetchClientData: (dataUserId: string, building: BuildingSource) => Promise<FenixClientData | null>;
+  fetchOdooPartner: (projectId: number) => Promise<{ id: number | null; name: string | null } | null>;
+  warn: (message: string, meta: { status?: number; errorName?: string }) => void;
   send: (url: string, payload: object, idempotencyKey: string) => Promise<void>;
   validateUrl: (url: string) => Promise<unknown>;
   sleep: (ms: number) => Promise<void>;
@@ -184,6 +230,38 @@ export function createService(repo: CertificateExpiryRepository, deps: ServiceDe
     }
   }
 
+  async function clientContexts(ownerUserId: string, account: AccountRef, items: CertificateExpiryItem[]) {
+    const contexts = new Map<string, ClientContext>();
+    const partners = new Map<number, { id: number | null; name: string | null } | null>();
+    for (const { buildingId } of items) {
+      if (contexts.has(buildingId)) continue;
+      const building = repo.getBuildingSource(account, buildingId);
+      let data: FenixClientData | null = null;
+      if (building) {
+        try {
+          data = await deps.fetchClientData(account.dataUserId, building);
+        } catch (error) {
+          const status = error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : undefined;
+          deps.warn('Dados do cliente indisponíveis para o aviso de validade', { status, errorName: error instanceof Error ? error.name : 'unknown' });
+        }
+      }
+      const projectId = repo.getOdooProjectId(ownerUserId, buildingId);
+      let odoo: ClientOdoo | null = null;
+      if (projectId !== null) {
+        if (!partners.has(projectId)) {
+          partners.set(projectId, await deps.fetchOdooPartner(projectId).catch((error: unknown) => {
+            deps.warn('Cliente Odoo indisponível para o aviso de validade', { errorName: error instanceof Error ? error.name : 'unknown' });
+            return null;
+          }));
+        }
+        const partner = partners.get(projectId);
+        odoo = { projectId, partnerId: partner?.id ?? null, partnerName: partner?.name ?? null };
+      }
+      contexts.set(buildingId, { address: addressFrom(building?.payload), ...clientFromFenix(data), odoo });
+    }
+    return contexts;
+  }
+
   async function dispatchOwner(ownerUserId: string, settings: CertificateExpirySettings, now: Date) {
     for (const state of repo.listDigestDeliveries(ownerUserId)) {
       if (isRetryDue(state, now, inFlight.has(`${ownerUserId}:${state.id}`))) await attempt(ownerUserId, state.id, 'automatic', now);
@@ -198,6 +276,7 @@ export function createService(repo: CertificateExpiryRepository, deps: ServiceDe
       if (repo.digestExists(ownerUserId, account.key, localDate) || !repo.lastSyncSucceeded(account.dataUserId)) continue;
       const items = buildItems(repo.listCertificateRows(account), settings, localDate);
       if (items.length === 0) continue;
+      const contexts = await clientContexts(ownerUserId, account, items);
       const accountLabel = account.connectionId ? 'Conta conectada' : 'Conta principal';
       const created = repo.createDigest({
         ownerUserId, account, localDate, timeZone: settings.timeZone, occurredAt: now.toISOString(), items,
@@ -211,7 +290,7 @@ export function createService(repo: CertificateExpiryRepository, deps: ServiceDe
               event: DIGEST_EVENT, eventId, title, message, occurredAt: now.toISOString(), localDate, timeZone: settings.timeZone,
               account: { reference: account.key, label: accountLabel },
               certificates: fresh.map(({ buildingId, buildingName, protocol, certificateType, validUntil, daysRemaining, thresholdDays }) => ({
-                buildingId, buildingName, protocol, certificateType, validUntil, daysRemaining, thresholdDays
+                buildingId, buildingName, protocol, certificateType, validUntil, daysRemaining, thresholdDays, ...contexts.get(buildingId)
               }))
             }
           };
@@ -261,12 +340,20 @@ export function createService(repo: CertificateExpiryRepository, deps: ServiceDe
       if (!url) throw new HttpError(409, 'Configure um webhook antes de testar.');
       const eventId = randomUUID();
       const occurredAt = new Date().toISOString();
+      const { timeZone } = settingsFromStored(repo.getSettingsJson());
+      const { localDate } = localDateTimeAt(new Date(occurredAt), timeZone);
+      const validUntil = new Date(Date.parse(`${localDate}T00:00:00.000Z`) + 30 * 86_400_000).toISOString().slice(0, 10);
+      const fakePerson = { name: 'Proprietário Exemplo (teste)', document: '00.000.000/0000-00', email: 'teste@example.com', phone: '(00) 0000-0000', personType: 'J' };
       const payload = {
         event: DIGEST_EVENT, eventId, test: true, title: 'Teste de aviso de validade AVCB/CLCB',
         message: 'Este é um payload de teste com dados fictícios. Nenhum certificado real foi consultado.', occurredAt,
-        localDate: occurredAt.slice(0, 10), timeZone: 'UTC',
+        localDate, timeZone,
         account: { reference: 'test', label: 'Conta de teste' },
-        certificates: [{ buildingId: 'exemplo-teste', buildingName: 'Edificação de exemplo (teste)', protocol: 'TESTE-0000', certificateType: 'AVCB', validUntil: occurredAt.slice(0, 10), daysRemaining: 30, thresholdDays: 30 }]
+        certificates: [{ buildingId: 'exemplo-teste', buildingName: 'Edificação de exemplo (teste)', protocol: 'TESTE-0000', certificateType: 'AVCB', validUntil, daysRemaining: 30, thresholdDays: 30,
+          address: { street: 'Rua Exemplo', number: '0', complement: 'Sala 0', district: 'Bairro Exemplo', city: 'Cidade Exemplo', state: 'BA', zipCode: '00000-000' },
+          owner: fakePerson, usageResponsible: null, usageResponsibleSameAsOwner: true,
+          odoo: { projectId: 0, partnerId: null, partnerName: null }
+        }]
       };
       try {
         await deps.send(url, payload, `${idempotencyKey(eventId)}:test`);
