@@ -10,7 +10,7 @@ A conta principal começa sem opt-in. Ative “Incluir a conta principal” para
 
 O painel consulta somente `fenixMeta.dataValidade`, campo preenchido a partir dos campos oficiais de validade retornados pelo Fênix, incluindo `certificado_aprovacao_externo.data_validade`. Datas ausentes ou inválidas são ignoradas; a estimativa anual da tela de renovações não é usada.
 
-A cada minuto, após o horário configurado, o painel agrupa todos os AVCB/CLCB que atingem exatamente um dos prazos em um único evento por conta e data local. A contagem de dias usa datas civis no fuso escolhido, sem dividir segundos por 24 horas, para evitar desvios em mudanças de horário de verão. Um resumo vazio não é enviado. O payload do evento `certificate.expiry.digest` contém somente conta, protocolo, tipo do certificado, validade, dias restantes e prazo atingido. Não inclui endereço, documentos ou arquivos.
+A cada minuto, após o horário configurado, o painel agrupa todos os AVCB/CLCB que atingem exatamente um dos prazos em um único evento por conta e data local. A contagem de dias usa datas civis no fuso escolhido, sem dividir segundos por 24 horas, para evitar desvios em mudanças de horário de verão. Um resumo vazio não é enviado. O payload do evento `certificate.expiry.digest` contém somente conta, referência curta da edificação, protocolo, tipo do certificado, validade, dias restantes e prazo atingido. A referência vem de `buildings.reference`; o campo `address`, documentos e arquivos não são selecionados nem enviados.
 
 ## Idempotência e falhas
 

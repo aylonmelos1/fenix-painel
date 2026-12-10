@@ -36,6 +36,7 @@ export type CertificateExpiryConnection = {
 
 export type CertificateExpiryItem = {
   processId: string;
+  buildingReference: string;
   certificateType: 'AVCB' | 'CLCB';
   validUntil: string;
   daysRemaining: number;
@@ -48,6 +49,7 @@ type CertificateProcessRow = {
   protocol: string;
   type: string;
   payload: string;
+  buildingReference?: string | null;
 };
 
 type DigestPreparation = {
@@ -213,6 +215,7 @@ export function buildCertificateExpiryItems(
     if (daysRemaining < 1 || !settings.days.includes(daysRemaining)) continue;
     items.push({
       processId: process.id,
+      buildingReference: protocolLabel(process.buildingReference) || 'Edificação sem referência',
       certificateType,
       validUntil,
       daysRemaining,
@@ -285,8 +288,8 @@ function payloadForDigest(input: DigestPreparation, items: CertificateExpiryItem
     localDate: input.localDate,
     timeZone: input.timeZone,
     account: { label: input.account.label },
-    certificates: items.map(({ certificateType, protocol, validUntil, daysRemaining, thresholdDays }) => ({
-      certificateType, protocol, validUntil, daysRemaining, thresholdDays
+    certificates: items.map(({ buildingReference, certificateType, protocol, validUntil, daysRemaining, thresholdDays }) => ({
+      buildingReference, certificateType, protocol, validUntil, daysRemaining, thresholdDays
     }))
   };
 }
@@ -336,8 +339,10 @@ export function unattemptedCertificateExpiryDelivery(
 }
 
 function rowsForAccount(database: Database.Database, account: CertificateExpiryAccount): CertificateProcessRow[] {
-  return database.prepare(`SELECT p.id,p.protocol,p.type,p.payload
+  return database.prepare(`SELECT p.id,p.protocol,p.type,p.payload,
+      COALESCE(NULLIF(TRIM(b.reference), ''), 'Edificação sem referência') AS buildingReference
     FROM processes p
+    LEFT JOIN buildings b ON b.id=p.building_id AND b.user_id=p.user_id AND b.source_connection_id IS p.source_connection_id
     WHERE p.user_id=? AND p.source_connection_id IS ?`).all(account.dataUserId, account.connectionId) as CertificateProcessRow[];
 }
 

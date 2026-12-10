@@ -115,6 +115,7 @@ export type CertificateExpiryDigestPayload = {
   timeZone: string;
   account: { label: string };
   certificates: Array<{
+    buildingReference: string;
     certificateType: 'AVCB' | 'CLCB';
     protocol: string;
     validUntil: string;
