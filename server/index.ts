@@ -16,7 +16,7 @@ import { buildWebhookTestPayload, createWebhookDeliveryRecord, deliverWebhookLog
 import { dispatchPendingPushDeliveries, getWebPushConfig, normalizePushSubscription, removePushSubscription, savePushSubscription } from './push.js';
 import { attachOdooDocument, createOdooActivity, createOdooInternalNote, findOdooProjectSuggestions, getOdooActivityAssignees, getOdooProject, getOdooProjectAttachment, getOdooProjectAttachmentPreviews, getOdooProjectStages, getOdooSettingsStatus, isOdooConfigured, odooProjectExists, OdooApiError, prepareOdooConfiguration, saveOdooConfiguration, searchOdooMentionPeople, setOdooProjectStage, updateOdooActivity, verifyOdooConfiguration, type OdooUploadFile } from './odoo.js';
 import { resolveLatestFenixSituation } from './odoo-document-note.js';
-import { CERTIFICATE_EXPIRY_SETTINGS_KEY, certificateExpirySettingsFromStored, dispatchDueCertificateExpiryDigests, parseCertificateExpirySettings } from './certificate-expiry.js';
+import { CERTIFICATE_EXPIRY_SETTINGS_KEY, certificateExpiryDigestOwnerIds, certificateExpirySettingsFromStored, dispatchDueCertificateExpiryDigests, parseCertificateExpirySettings } from './certificate-expiry.js';
 import { FENIX_UPLOAD_BLOCKED_MESSAGE, FENIX_UPLOAD_CONTEXTS, buildFenixUploadPlan, isFenixUploadSendEnabled } from './fenix-uploads.js';
 import { FENIX_EDIFICACAO_FILTER_KEYS, FENIX_PROJETO_TECNICO_FILTER_KEYS, FENIX_SOLICITACAO_FILTER_KEYS, filterLocalRequestsByFenixFilters } from './fenix-eligibility.js';
 
@@ -4980,8 +4980,8 @@ async function runDueSyncs() {
   }
 }
 async function runDueCertificateExpiryDigests() {
-  const owners = db.prepare('SELECT id FROM users WHERE demo=0').all() as Array<{ id: string }>;
-  for (const { id } of owners) {
+  const ownerIds = certificateExpiryDigestOwnerIds(db);
+  for (const id of ownerIds) {
     const webhookUrl = getSetting(WEBHOOK_SETTING);
     if (!webhookUrl) continue;
     const settings = certificateExpirySettingsFromStored(getSetting(CERTIFICATE_EXPIRY_SETTINGS_KEY));
