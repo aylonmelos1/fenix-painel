@@ -13,7 +13,7 @@
     "build": "tsc -p tsconfig.server.json && node scripts/copy-fenix-domains.mjs && vite build",
     "start": "node dist-server/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "node --import ./server/test-data-dir.mjs --import tsx --test --test-concurrency=1 --test-reporter=dot server/*.test.ts server/core/*.test.ts scripts/*.test.mjs",
+    "test": "node --import ./server/test-data-dir.mjs --import tsx --test --test-concurrency=1 --test-reporter=dot server/*.test.ts server/core/*.test.ts server/modules/*/test.ts scripts/*.test.mjs",
     "data:backup": "tsx scripts/backup-local.ts",
     "data:restore": "tsx scripts/restore-local.ts",
     "no-comments:check": "node scripts/check-no-comments.mjs",

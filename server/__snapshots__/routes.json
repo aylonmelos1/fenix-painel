@@ -1174,6 +1174,39 @@
       }
     }
   },
+  "GET /api/settings/certificate-expiry": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/certificate-expiry",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "settings": "object"
+      }
+    }
+  },
+  "PUT /api/settings/certificate-expiry": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/certificate-expiry",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/certificate-expiry/deliveries/:id/resend": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/certificate-expiry/deliveries/missing-id/resend",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
   "GET /api/settings/webhook": {
     "noSession": 401,
     "session": {

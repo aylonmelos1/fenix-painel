@@ -933,7 +933,7 @@ export function extractFenixMeta(process: any): FenixProcessMeta {
   const ativo = rawMeta.ativo !== undefined ? rawMeta.ativo : strOrNull(first(process, ['ativo', 'fl_ativo'], null));
   const evento = rawMeta.evento !== undefined ? rawMeta.evento : strOrNull(first(process, ['evento', 'fl_evento'], null));
   const sptDataFinal = rawMeta.sptDataFinal !== undefined ? rawMeta.sptDataFinal : strOrNull(first(process, ['spt_data_final', 'spt.data_final', 'data_final'], null));
-  const dataValidade = rawMeta.dataValidade !== undefined ? rawMeta.dataValidade : strOrNull(first(process, ['data_validade', 'dt_validade', 'validade', 'validUntil'], null));
+  const dataValidade = rawMeta.dataValidade !== undefined ? rawMeta.dataValidade : strOrNull(first(process, ['certificado_aprovacao_externo.data_validade', 'certificado_aprovacao_externo.dt_validade', 'certificado_aprovacao_externo.validade', 'data_validade', 'dt_validade', 'validade', 'validUntil'], null));
   const hasCertificadoExterno = rawMeta.hasCertificadoExterno !== undefined ? rawMeta.hasCertificadoExterno : boolOrFalse(first(process, ['has_certificado_externo', 'tem_certificado_externo', 'certificado_externo'], false));
 
   return {

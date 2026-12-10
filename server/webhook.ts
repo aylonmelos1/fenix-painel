@@ -212,7 +212,7 @@ export function buildWebhookTestPayload(userId: string): WebhookTestPayload {
   };
 }
 
-export async function deliverWebhook(urlValue: string, payload: ProcessWebhookPayload, production: boolean) {
+export async function deliverWebhook(urlValue: string, payload: object, production: boolean, idempotencyKey?: string) {
   const url = await validateWebhookUrl(urlValue, production);
   const target = await resolvePublicAddress(url.hostname);
   const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
@@ -226,7 +226,10 @@ export async function deliverWebhook(urlValue: string, payload: ProcessWebhookPa
       method: 'POST',
       path: `${url.pathname}${url.search}`,
       servername: url.protocol === 'https:' && !isIP(url.hostname) ? url.hostname : undefined,
-      headers: { Host: url.host, 'Content-Type': 'application/json', 'Content-Length': body.length, Accept: 'application/json' },
+      headers: {
+        Host: url.host, 'Content-Type': 'application/json', 'Content-Length': body.length, Accept: 'application/json',
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {})
+      },
       timeout: TIMEOUT_MS,
       rejectUnauthorized: true
     }, (response) => {
@@ -236,7 +239,7 @@ export async function deliverWebhook(urlValue: string, payload: ProcessWebhookPa
         else reject(new Error(`Webhook retornou HTTP ${response.statusCode || 'inválido'}.`));
       });
     });
-    request.on('timeout', () => request.destroy(new Error('Tempo limite de entrega do webhook excedido.')));
+    request.on('timeout', () => request.destroy(Object.assign(new Error('Tempo limite de entrega do webhook excedido.'), { code: 'ETIMEDOUT' })));
     request.on('error', reject);
     request.end(body);
   });
@@ -345,8 +348,9 @@ export function getWebhookDeliveryLog(userId: string, limit = 100): WebhookDeliv
 }
 
 export async function resendWebhookDelivery(userId: string, deliveryId: number, production: boolean) {
-  const row = db.prepare('SELECT payload_ciphertext FROM webhook_deliveries WHERE id=? AND user_id=?').get(deliveryId, userId) as { payload_ciphertext: string } | undefined;
+  const row = db.prepare('SELECT payload_ciphertext,event FROM webhook_deliveries WHERE id=? AND user_id=?').get(deliveryId, userId) as { payload_ciphertext: string; event: string } | undefined;
   if (!row) throw new Error('Envio não encontrado no log da sua conta.');
+  if (row.event === 'certificate.expiry.digest') throw new Error('Reenvie avisos de validade pela rota própria do módulo.');
   const url = getSetting(WEBHOOK_SETTING);
   if (!url) throw new Error('Configure o webhook antes de reenviar.');
   const payload = JSON.parse(unseal(row.payload_ciphertext)) as ProcessWebhookPayload;
