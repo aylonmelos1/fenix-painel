@@ -77,7 +77,7 @@ export function createRepository(db: Database.Database) {
 
     listEligibleConnections(ownerUserId: string): AccountRef[] {
       const rows = db.prepare(`SELECT id,data_user_id AS dataUserId FROM fenix_connections
-        WHERE owner_user_id=? AND webhook_enabled=1 AND paused=0 AND status='active' ORDER BY created_at,id`).all(ownerUserId) as Array<{ id: string; dataUserId: string }>;
+        WHERE owner_user_id=? AND certificate_expiry_enabled=1 AND paused=0 AND status='active' ORDER BY created_at,id`).all(ownerUserId) as Array<{ id: string; dataUserId: string }>;
       return rows.map((row) => ({ key: `connection:${row.id}`, dataUserId: row.dataUserId, connectionId: row.id }));
     },
 

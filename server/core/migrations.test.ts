@@ -52,6 +52,8 @@ test('migration 2 adds the certificate expiry tables on top of the baseline', ()
   assert.equal(db.pragma('user_version', { simple: true }), 2);
   const added = Object.keys(snapshot(db).tables).filter((name) => !baselineTables.includes(name)).sort();
   assert.deepEqual(added, ['certificate_expiry_digest_items', 'certificate_expiry_digests']);
+  const column = (db.prepare('PRAGMA table_info(fenix_connections)').all() as Array<{ name: string; notnull: number; dflt_value: string }>).find((c) => c.name === 'certificate_expiry_enabled');
+  assert.deepEqual(column && { notnull: column.notnull, dflt_value: column.dflt_value }, { notnull: 1, dflt_value: '0' });
 });
 
 test('a legacy database at user_version 0 only gets its version set', () => {

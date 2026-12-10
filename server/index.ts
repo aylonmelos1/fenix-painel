@@ -829,7 +829,7 @@ app.delete('/api/fenix-connections/pending/:id', (req, res) => {
 });
 
 app.get('/api/fenix-connections', (req, res) => {
-  const connections = db.prepare(`SELECT c.id,c.label,c.status,c.paused,c.webhook_enabled,c.created_at,c.updated_at,u.last_sync,
+  const connections = db.prepare(`SELECT c.id,c.label,c.status,c.paused,c.webhook_enabled,c.certificate_expiry_enabled,c.created_at,c.updated_at,u.last_sync,
       (SELECT count(*) FROM fenix_connection_buildings b WHERE b.connection_id=c.id AND b.selected=1) AS selected_count,
       (SELECT status FROM sync_runs r WHERE r.user_id=c.data_user_id ORDER BY id DESC LIMIT 1) AS sync_status,
       (SELECT message FROM sync_runs r WHERE r.user_id=c.data_user_id ORDER BY id DESC LIMIT 1) AS sync_message
@@ -837,7 +837,7 @@ app.get('/api/fenix-connections', (req, res) => {
     WHERE c.owner_user_id=? ORDER BY c.created_at`).all(res.locals.user.id) as any[];
   res.json({ connections: connections.map((item) => ({
     id: item.id, label: item.label, status: item.paused ? 'paused' : item.status === 'active' && item.sync_status === 'error' ? 'error' : item.status,
-    paused: Boolean(item.paused), webhookEnabled: Boolean(item.webhook_enabled), selectedCount: item.selected_count,
+    paused: Boolean(item.paused), webhookEnabled: Boolean(item.webhook_enabled), certificateExpiryEnabled: Boolean(item.certificate_expiry_enabled), selectedCount: item.selected_count,
     lastSync: item.last_sync, syncStatus: item.sync_status || 'pending', syncMessage: item.sync_message || '', createdAt: item.created_at
   })) });
 });
@@ -933,7 +933,7 @@ app.put('/api/fenix-connections/:id/buildings', async (req, res) => {
 app.patch('/api/fenix-connections/:id', (req, res) => {
   const connection = ownedConnection(res.locals.user.id, String(req.params.id));
   if (!connection) return res.status(404).json({ error: 'Conexão Fênix não encontrada.' });
-  if ((typeof req.body?.paused === 'boolean' || typeof req.body?.webhookEnabled === 'boolean') && syncInProgress.has(connection.data_user_id)) {
+  if ((typeof req.body?.paused === 'boolean' || typeof req.body?.webhookEnabled === 'boolean' || typeof req.body?.certificateExpiryEnabled === 'boolean') && syncInProgress.has(connection.data_user_id)) {
     return res.status(409).json({ error: 'Aguarde a consulta atual terminar para alterar essas configurações.' });
   }
   const updates: string[] = [];
@@ -946,11 +946,12 @@ app.patch('/api/fenix-connections/:id', (req, res) => {
   }
   if (typeof req.body?.paused === 'boolean') { updates.push('paused=?'); values.push(req.body.paused ? 1 : 0); }
   if (typeof req.body?.webhookEnabled === 'boolean') { updates.push('webhook_enabled=?'); values.push(req.body.webhookEnabled ? 1 : 0); }
+  if (typeof req.body?.certificateExpiryEnabled === 'boolean') { updates.push('certificate_expiry_enabled=?'); values.push(req.body.certificateExpiryEnabled ? 1 : 0); }
   if (!updates.length) return res.status(400).json({ error: 'Nenhuma configuração válida foi enviada.' });
   updates.push('updated_at=?'); values.push(new Date().toISOString()); values.push(connection.id, res.locals.user.id);
   db.prepare(`UPDATE fenix_connections SET ${updates.join(',')} WHERE id=? AND owner_user_id=?`).run(...values as any[]);
   const updated = ownedConnection(res.locals.user.id, connection.id);
-  return res.json({ connection: { id: updated.id, label: updated.label, paused: Boolean(updated.paused), webhookEnabled: Boolean(updated.webhook_enabled), status: updated.paused ? 'paused' : updated.status } });
+  return res.json({ connection: { id: updated.id, label: updated.label, paused: Boolean(updated.paused), webhookEnabled: Boolean(updated.webhook_enabled), certificateExpiryEnabled: Boolean(updated.certificate_expiry_enabled), status: updated.paused ? 'paused' : updated.status } });
 });
 
 app.post('/api/fenix-connections/:id/sync', async (req, res) => {
@@ -4895,7 +4896,7 @@ void detectFenixFrontendVersion({ forceRefresh: true });
 const fenixVersionTimer = setInterval(() => void detectFenixFrontendVersion({ forceRefresh: true }), 10 * 60_000);
 const startupSyncTimer = setTimeout(() => void runDueSyncs(), 10_000);
 const syncTimer = setInterval(() => void runDueSyncs(), 60_000);
-const stopCertificateExpiryJob = startCertificateExpiryJob(() => logger.warn('Falha ao processar os avisos de validade de certificados.'));
+const stopCertificateExpiryJob = startCertificateExpiryJob((error) => logger.warn(`Falha ao processar os avisos de validade de certificados: ${error instanceof Error ? error.message : String(error)}`));
 const pushDeliveryTimer = setInterval(() => {
   void dispatchPendingPushDeliveries().catch(() => logger.warn('Falha ao processar a fila de notificações em segundo plano.'));
 }, 10_000);

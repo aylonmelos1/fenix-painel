@@ -299,6 +299,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS notifications_unique_event ON notifications(us
 `;
 
 const certificateExpirySchema = `
+ALTER TABLE fenix_connections ADD COLUMN certificate_expiry_enabled INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE certificate_expiry_digests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -53,10 +53,10 @@ function setup(settings: Partial<CertificateExpirySettings> = {}) {
     db.prepare('INSERT INTO processes (id,user_id,source_connection_id,building_id,protocol,type,updated_at,payload) VALUES (?,?,?,?,?,?,?,?)')
       .run(`p-${suffix}`, userId, connectionId, `b-${suffix}`, `2027/${suffix}`, type, iso, processPayload(validUntil, { documents: ['segredo.pdf'], address: ADDRESS_SENTINEL }));
   };
-  const addConnection = (id: string, flags: { status?: string; paused?: number; webhook?: number } = {}) => {
+  const addConnection = (id: string, flags: { status?: string; paused?: number; webhook?: number; expiry?: number } = {}) => {
     db.prepare("INSERT INTO users (id,name,created_at) VALUES (?,?,?)").run(`data-${id}`, 'Dados', iso);
-    db.prepare(`INSERT INTO fenix_connections (id,owner_user_id,data_user_id,fenix_user_id,label,status,paused,webhook_enabled,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, 'owner', `data-${id}`, `f-${id}`, LABEL_SENTINEL, flags.status ?? 'active', flags.paused ?? 0, flags.webhook ?? 1, iso, iso);
+    db.prepare(`INSERT INTO fenix_connections (id,owner_user_id,data_user_id,fenix_user_id,label,status,paused,webhook_enabled,certificate_expiry_enabled,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, 'owner', `data-${id}`, `f-${id}`, LABEL_SENTINEL, flags.status ?? 'active', flags.paused ?? 0, flags.webhook ?? 0, flags.expiry ?? 1, iso, iso);
     return `data-${id}`;
   };
   const deliveries = () => db.prepare('SELECT * FROM webhook_deliveries ORDER BY id').all() as Array<Record<string, any>>;
@@ -182,8 +182,9 @@ test('opt-in filtering: primary off by default, only active unpaused opted-in co
   const included = ctx.addConnection('ok');
   const paused = ctx.addConnection('paused', { paused: 1 });
   const expired = ctx.addConnection('expired', { status: 'reauth_required' });
-  const optedOut = ctx.addConnection('off', { webhook: 0 });
-  for (const [suffix, user, id] of [['ok', included, 'ok'], ['paused', paused, 'paused'], ['expired', expired, 'expired'], ['off', optedOut, 'off']] as const) {
+  const optedOut = ctx.addConnection('off', { expiry: 0 });
+  const webhookOnly = ctx.addConnection('webhook-only', { webhook: 1, expiry: 0 });
+  for (const [suffix, user, id] of [['ok', included, 'ok'], ['paused', paused, 'paused'], ['expired', expired, 'expired'], ['off', optedOut, 'off'], ['wo', webhookOnly, 'webhook-only']] as const) {
     ctx.addSync(user);
     ctx.addCertificate(user, id, suffix, '2027-05-31');
   }

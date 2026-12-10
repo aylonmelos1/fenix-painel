@@ -6,7 +6,7 @@ Módulo de referência da nova estrutura: `server/modules/certificate-expiry/` (
 
 Em Configurações > Integrações, escolha os dias restantes, o horário local e o fuso IANA. Os valores iniciais são 30 dias, 08:00 e America/Bahia. A lista aceita até 20 números inteiros positivos, únicos e em ordem crescente. Lista vazia desativa os avisos.
 
-A conta principal começa sem opt-in. Ative "Incluir a conta principal" para incluí-la. Cada conta conectada participa quando o botão "Enviar mudanças e avisos de validade ao webhook" dela está ligado e a conexão está ativa e sem pausa. O rótulo livre da conexão não vai para o payload nem para os logs. O resumo usa a URL e o transporte de webhook já configurados.
+A conta principal começa sem opt-in. Ative "Incluir a conta principal" para incluí-la. Cada conta conectada participa quando o botão "Enviar avisos de validade AVCB/CLCB" dela está ligado (separado do "Enviar mudanças ao webhook", que não vale para este aviso; começa desligado) e a conexão está ativa e sem pausa. O rótulo livre da conexão não vai para o payload nem para os logs. O resumo usa a URL e o transporte de webhook já configurados.
 
 Rotas: `GET/PUT /api/settings/certificate-expiry` e `POST /api/certificate-expiry/deliveries/:id/resend`.
 
