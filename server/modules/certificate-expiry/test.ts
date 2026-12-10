@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import Database from 'better-sqlite3';
 import express from 'express';
+import { validateWebhookUrl } from '../../webhook.js';
 import { migrate } from '../../core/migrations.js';
 import { seal } from '../../core/crypto.js';
 import { errorHandler } from '../../core/errors.js';
@@ -37,6 +38,7 @@ function setup(settings: Partial<CertificateExpirySettings> = {}) {
       const failure = behavior.failures.shift();
       if (failure) throw failure;
     },
+    validateUrl: (url: string) => validateWebhookUrl(url, true),
     sleep: async (ms: number) => { sleeps.push(ms); }
   };
   const service = createService(repo, deps);
@@ -380,4 +382,85 @@ test('HTTP routes: settings round trip, validation, demo block and resend', asyn
   assert.equal(resent.status, 200);
   assert.equal(((await resent.json()) as { delivered: boolean }).delivered, true);
   assert.equal((await fetch(`${base}/certificate-expiry/deliveries/${deliveryId}/resend`, { method: 'POST' })).status, 409);
+});
+
+test('dedicated webhook: used when set, main otherwise, never returned, same URL rules', async (t) => {
+  const ctx = setup();
+  ctx.addSync('owner');
+  ctx.addCertificate('owner', null, '1', '2027-05-31');
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => { res.locals.user = { id: 'owner', demo: req.headers['x-demo'] === '1' ? 1 : 0 }; next(); });
+  app.use('/api', createRouter(ctx.service));
+  app.use(errorHandler);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => { server.close(); });
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/settings/certificate-expiry/webhook`;
+  const json = { 'Content-Type': 'application/json' };
+  const dedicated = 'https://8.8.8.8/hook-dedicado';
+  const put = (url: unknown, headers: Record<string, string> = {}) => fetch(base, { method: 'PUT', headers: { ...json, ...headers }, body: JSON.stringify({ url }) });
+
+  assert.deepEqual(await (await fetch(base)).json(), { configured: false });
+  for (const bad of ['', 'nao-e-url', 'http://8.8.8.8/x', 'https://127.0.0.1/x', 'https://localhost/x', 'https://user:pw@8.8.8.8/x', `https://8.8.8.8/${'a'.repeat(2100)}`]) {
+    assert.equal((await put(bad)).status, 400, bad.slice(0, 40));
+  }
+  assert.equal((await put(dedicated, { 'x-demo': '1' })).status, 403);
+  assert.equal((await fetch(base, { method: 'DELETE', headers: { 'x-demo': '1' } })).status, 403);
+  assert.equal((await fetch(`${base}/test`, { method: 'POST', headers: { 'x-demo': '1' } })).status, 403);
+  assert.deepEqual(await (await fetch(base)).json(), { configured: false });
+
+  assert.equal((await put(dedicated)).status, 200);
+  const status = await fetch(base);
+  const body = await status.text();
+  assert.deepEqual(JSON.parse(body), { configured: true });
+  assert.ok(!body.includes('8.8.8.8'));
+  assert.ok(!JSON.stringify(ctx.db.prepare('SELECT * FROM settings').all()).includes('8.8.8.8'));
+
+  await ctx.service.tick(NOW);
+  assert.equal(ctx.calls.length, 1);
+  assert.equal(ctx.calls[0]!.url, dedicated);
+  assert.equal(ctx.deliveries().length, 1);
+
+  const digestsBefore = ctx.digestState().length;
+  const deliveriesBefore = ctx.deliveries().length;
+  const attemptsBefore = ctx.deliveries()[0]!.attempts;
+  const tested = await fetch(`${base}/test`, { method: 'POST' });
+  assert.equal(tested.status, 200);
+  assert.equal(ctx.calls.length, 2);
+  assert.equal(ctx.calls[1]!.url, dedicated);
+  assert.equal(ctx.calls[1]!.payload.test, true);
+  assert.equal(ctx.calls[1]!.payload.event, DIGEST_EVENT);
+  assert.ok(!JSON.stringify(ctx.calls[1]!.payload).includes('Edificio'));
+  assert.equal(ctx.digestState().length, digestsBefore);
+  assert.equal(ctx.deliveries().length, deliveriesBefore);
+  assert.equal(ctx.deliveries()[0]!.attempts, attemptsBefore);
+  assert.equal(ctx.db.prepare('SELECT automatic_attempts AS n FROM certificate_expiry_digests').pluck().get(), 1);
+
+  ctx.behavior.failures = [httpError(400)];
+  const failed = await fetch(`${base}/test`, { method: 'POST' });
+  assert.equal(failed.status, 502);
+  assert.equal(((await failed.json()) as { error: string }).error, 'Webhook retornou HTTP 400.');
+  assert.equal(ctx.deliveries().length, deliveriesBefore);
+
+  assert.equal((await fetch(base, { method: 'DELETE' })).status, 200);
+  assert.deepEqual(await (await fetch(base)).json(), { configured: false });
+  await fetch(`${base}/test`, { method: 'POST' });
+  assert.equal(ctx.calls.at(-1)!.url, 'https://hooks.example.com/n8n');
+});
+
+test('dedicated webhook: pending retries and manual resends use the effective URL at send time', async () => {
+  const ctx = setup();
+  ctx.addSync('owner');
+  ctx.addCertificate('owner', null, '1', '2027-05-31');
+  ctx.behavior.failures = [httpError(400)];
+  await ctx.service.tick(NOW);
+  assert.equal(ctx.calls[0]!.url, 'https://hooks.example.com/n8n');
+  await ctx.service.saveDedicatedWebhook('https://8.8.8.8/hook-dedicado');
+  const id = ctx.deliveries()[0]!.id as number;
+  assert.equal((await ctx.service.resend('owner', id)).delivered, true);
+  assert.equal(ctx.calls[1]!.url, 'https://8.8.8.8/hook-dedicado');
+  ctx.service.removeDedicatedWebhook();
+  ctx.db.prepare('DELETE FROM settings WHERE key=?').run('notifications_webhook_url');
+  await assert.rejects(ctx.service.sendTest(), { status: 409 });
 });

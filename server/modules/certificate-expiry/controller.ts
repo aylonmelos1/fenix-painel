@@ -21,6 +21,28 @@ export function createRouter(service: CertificateExpiryService) {
     res.json({ settings: service.saveSettings(req.body?.settings) });
   }));
 
+  router.get('/settings/certificate-expiry/webhook', handle((_req, res) => {
+    res.json({ configured: service.hasDedicatedWebhook() });
+  }));
+
+  router.put('/settings/certificate-expiry/webhook', handle(async (req, res) => {
+    demoBlocked(res);
+    await service.saveDedicatedWebhook(req.body?.url);
+    res.json({ configured: true, message: 'Webhook dedicado salvo.' });
+  }));
+
+  router.delete('/settings/certificate-expiry/webhook', handle((_req, res) => {
+    demoBlocked(res);
+    service.removeDedicatedWebhook();
+    res.json({ configured: false });
+  }));
+
+  router.post('/settings/certificate-expiry/webhook/test', handle(async (_req, res) => {
+    demoBlocked(res);
+    const result = await service.sendTest();
+    res.status(result.delivered ? 200 : 502).json({ ...result, message: result.delivered ? 'Payload de teste enviado com sucesso.' : 'O envio de teste falhou.' });
+  }));
+
   router.post('/certificate-expiry/deliveries/:id/resend', handle(async (req, res) => {
     demoBlocked(res);
     const deliveryId = Number(req.params.id);

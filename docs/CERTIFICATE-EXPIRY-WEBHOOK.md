@@ -6,9 +6,19 @@ Módulo de referência da nova estrutura: `server/modules/certificate-expiry/` (
 
 Em Configurações > Integrações, escolha os dias restantes, o horário local e o fuso IANA. Os valores iniciais são 30 dias, 08:00 e America/Bahia. A lista aceita até 20 números inteiros positivos, únicos e em ordem crescente. Lista vazia desativa os avisos.
 
-A conta principal começa sem opt-in. Ative "Incluir a conta principal" para incluí-la. Cada conta conectada participa quando o botão "Enviar avisos de validade AVCB/CLCB" dela está ligado (separado do "Enviar mudanças ao webhook", que não vale para este aviso; começa desligado) e a conexão está ativa e sem pausa. O rótulo livre da conexão não vai para o payload nem para os logs. O resumo usa a URL e o transporte de webhook já configurados.
+A conta principal começa sem opt-in. Ative "Incluir a conta principal" para incluí-la. Cada conta conectada participa quando o botão "Enviar avisos de validade AVCB/CLCB" dela está ligado (separado do "Enviar mudanças ao webhook", que não vale para este aviso; começa desligado) e a conexão está ativa e sem pausa. O rótulo livre da conexão não vai para o payload nem para os logs. O resumo usa a URL e o transporte do webhook principal, a menos que exista um webhook dedicado.
 
 Rotas: `GET/PUT /api/settings/certificate-expiry` e `POST /api/certificate-expiry/deliveries/:id/resend`.
+
+## Webhook dedicado e teste
+
+No cartão dos avisos, "Usar webhook dedicado" guarda uma URL só para este resumo. Ela segue as mesmas regras do webhook principal (`validateWebhookUrl`: HTTPS em produção, sem credenciais, sem endereço local ou privado, até 2.048 caracteres), fica criptografada na tabela `settings` (chave `certificate_expiry_dedicated_webhook_url`, sem migração, como o principal) e nunca é devolvida nem registrada. Depois de salvar, a tela mostra só "Testar", "Editar webhook" e "Remover". Sem URL dedicada, vale o webhook principal. Conta demo é só leitura.
+
+Rotas: `GET/PUT/DELETE /api/settings/certificate-expiry/webhook` (o GET devolve apenas `{ configured }`) e `POST /api/settings/certificate-expiry/webhook/test`.
+
+A URL efetiva (dedicada, senão principal) é lida no momento de cada envio. Por isso, um aviso pendente ou falho que seja tentado de novo (retry agendado ou reenvio manual) vai para a URL vigente naquele momento, e remover a dedicada faz tudo voltar ao principal. O `eventId`, a chave de idempotência e a contagem de tentativas não mudam. O log de entregas segue igual.
+
+O "Testar" envia um `certificate.expiry.digest` com `"test": true` e dados fictícios (edificação "Edificação de exemplo (teste)", protocolo `TESTE-0000`) à URL efetiva. Ele não cria resumo, não grava no log de entregas, não consome chave de idempotência nem tentativa automática; o cabeçalho `Idempotency-Key` termina em `:test`. Receptores devem ignorar eventos com `test: true`.
 
 ## Conteúdo e calendário
 

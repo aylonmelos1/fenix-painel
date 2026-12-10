@@ -1196,6 +1196,50 @@
       }
     }
   },
+  "GET /api/settings/certificate-expiry/webhook": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/certificate-expiry/webhook",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "configured": "boolean"
+      }
+    }
+  },
+  "PUT /api/settings/certificate-expiry/webhook": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/certificate-expiry/webhook",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "DELETE /api/settings/certificate-expiry/webhook": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/certificate-expiry/webhook",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "configured": "boolean"
+      }
+    }
+  },
+  "POST /api/settings/certificate-expiry/webhook/test": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/certificate-expiry/webhook/test",
+      "status": 409,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
   "POST /api/certificate-expiry/deliveries/:id/resend": {
     "noSession": 401,
     "session": {
