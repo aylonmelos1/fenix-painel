@@ -391,4 +391,30 @@ export function registerCertificateExpiryTests(register: typeof test): void {
     assert.equal((database.prepare('SELECT count(*) AS count FROM certificate_expiry_digests').get() as { count: number }).count, 0);
     database.close();
   });
+
+  register('D17 rótulo livre de conta conectada não aparece no payload nem no resumo de logs', () => {
+    const rawLabel = 'Dona Maria <maria.silva@example.test>';
+    const connectedAccount = selectEligibleCertificateExpiryAccounts('owner', false, [{
+      id: 'connection-17',
+      dataUserId: 'connected-owner',
+      label: rawLabel,
+      status: 'active',
+      paused: 0,
+      webhookEnabled: 1
+    }])[0];
+    assert.ok(connectedAccount);
+    const database = persistenceDatabase();
+    const result = prepareCertificateExpiryDigest(database, {
+      ...digestInput(),
+      account: connectedAccount
+    }, () => 17);
+    assert.ok(result);
+    assert.deepEqual(result.payload.account, {
+      reference: 'connection:connection-17',
+      label: 'Conta conectada'
+    });
+    const logSummary = certificateExpiryDeliveryLogSummary(result.payload);
+    assert.doesNotMatch(JSON.stringify({ payload: result.payload, logSummary }), /Dona Maria|maria\\.silva@example\\.test/);
+    database.close();
+  });
 }
