@@ -2,8 +2,8 @@ import { randomUUID, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import OpenAI from 'openai';
 import { it14ClientSecret } from './core/config.js';
-import { db } from './store.js';
-import { seal, unseal } from './crypto.js';
+import { db } from './core/db.js';
+import { seal, unseal } from './core/crypto.js';
 
 export function decodeDraftPayloadJson(raw: string): any {
   const trimmed = (raw || '').trim();

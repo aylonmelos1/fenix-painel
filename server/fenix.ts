@@ -1,7 +1,9 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { CookieJar } from 'tough-cookie';
 import { fenixUpstream, isProductionEnv } from './core/config.js';
-import { db, getSetting, seal, unseal } from './store.js';
+import { db } from './core/db.js';
+import { seal, unseal } from './core/crypto.js';
+import { getSetting } from './store.js';
 import { compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver } from './fenix-version.js';
 export { FENIX_FALLBACK_FRONTEND_VERSION, FENIX_DETECTED_VERSION_SETTING, clearFenixFrontendDetectionCache, compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver, parseFenixBundleHash, parseFenixFrontendVersion, readBoundedResponseText, resetFenixFrontendVersionCache } from './fenix-version.js';
 import { enqueuePushDelivery } from './push.js';
