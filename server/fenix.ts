@@ -1,8 +1,8 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { CookieJar } from 'tough-cookie';
 import { db, getSetting, seal, unseal } from './store.js';
-import { FENIX_FALLBACK_FRONTEND_VERSION, compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver, promoteFenixFrontendVersion } from './fenix-version.js';
-export { FENIX_FALLBACK_FRONTEND_VERSION, FENIX_DETECTED_VERSION_SETTING, FENIX_SUPERSEDED_ENV_VERSION_SETTING, clearFenixFrontendDetectionCache, compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver, parseFenixBundleHash, parseFenixFrontendVersion, promoteFenixFrontendVersion, readBoundedResponseText, resetFenixFrontendVersionCache } from './fenix-version.js';
+import { compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver } from './fenix-version.js';
+export { FENIX_FALLBACK_FRONTEND_VERSION, FENIX_DETECTED_VERSION_SETTING, clearFenixFrontendDetectionCache, compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver, parseFenixBundleHash, parseFenixFrontendVersion, readBoundedResponseText, resetFenixFrontendVersionCache } from './fenix-version.js';
 import { enqueuePushDelivery } from './push.js';
 import { detectProcessChanges, type ProcessSyncState } from './sync-changes.js';
 import { deliverWebhookLogged, WEBHOOK_SETTING, type ProcessWebhookDocument, type ProcessWebhookPayload } from './webhook.js';
@@ -158,33 +158,21 @@ export async function loginFenix(
   onProgress?.(2);
   onProgress?.(3);
 
+  if (!isValidSemver(versionOverride)) await detectFenixFrontendVersion();
   const frontendVersion = isValidSemver(versionOverride) ? versionOverride.trim() : getFenixFrontendVersion();
-  const postLogin = async (version: string) => {
-    const result = await fetchBounded(loginUrl, {
-      method: 'POST', headers,
-      body: JSON.stringify({ email, password, version, hcaptcha_token: hcaptchaToken })
-    });
-    await storeCookies(result.response, loginUrl.toString(), jar);
-    return result;
-  };
-
-  let result = await postLogin(frontendVersion);
-  let payload = result.body as any;
-  let user = payload?.user ?? payload?.data?.user;
+  const result = await fetchBounded(loginUrl, {
+    method: 'POST', headers,
+    body: JSON.stringify({ email, password, version: frontendVersion, hcaptcha_token: hcaptchaToken })
+  });
+  await storeCookies(result.response, loginUrl.toString(), jar);
+  const payload = result.body as any;
+  const user = payload?.user ?? payload?.data?.user;
   const status = result.response.status;
-  if ((!result.response.ok || !user?.id) && [400, 401, 403, 409, 412, 422, 426].includes(status)) {
-    const explicitRejection = isExplicitFenixVersionRejection(status, payload);
+  if ((!result.response.ok || !user?.id) && isExplicitFenixVersionRejection(status, payload)) {
     const detected = await detectFenixFrontendVersion({ forceRefresh: true });
-    const differentOrNewer = explicitRejection
-      ? detected.version !== frontendVersion
-      : compareSemver(detected.version, frontendVersion) > 0;
-    if (detected.source === 'bundle' && isValidSemver(detected.version) &&
-        compareSemver(detected.version, FENIX_FALLBACK_FRONTEND_VERSION) >= 0 &&
-        compareSemver(detected.version, frontendVersion) >= 0 && differentOrNewer &&
-        promoteFenixFrontendVersion(frontendVersion, detected.version, detected.bundleHash)) {
-      result = await postLogin(detected.version);
-      payload = result.body as any;
-      user = payload?.user ?? payload?.data?.user;
+    if (compareSemver(detected.version, frontendVersion) > 0) {
+      onRejected?.(status, result.response.ok);
+      throw new FenixError('O Fênix atualizou a validação de acesso. Refaça o hCaptcha e tente novamente.', 428);
     }
   }
 
