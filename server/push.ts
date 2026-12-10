@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import type { PushSubscription, WebPushError } from 'web-push';
+import { webPushVapid, type WebPushVapid } from './core/config.js';
 import { db, seal, unseal } from './store.js';
 
 const require = createRequire(import.meta.url);
@@ -10,17 +11,9 @@ const MAX_ATTEMPTS = 8;
 const MAX_DELIVERY_BATCH = 20;
 
 type NormalizedSubscription = PushSubscription;
-type PushConfiguration = { subject: string; publicKey: string; privateKey: string };
 
-function configuration(): PushConfiguration | null {
-  const subject = process.env.WEB_PUSH_VAPID_SUBJECT?.trim() || '';
-  const publicKey = process.env.WEB_PUSH_VAPID_PUBLIC_KEY?.trim() || '';
-  const privateKey = process.env.WEB_PUSH_VAPID_PRIVATE_KEY?.trim() || '';
-  return subject && publicKey && privateKey ? { subject, publicKey, privateKey } : null;
-}
-
-function configureWebPush(): PushConfiguration | null {
-  const values = configuration();
+function configureWebPush(): WebPushVapid | null {
+  const values = webPushVapid();
   if (!values) return null;
   try {
     setVapidDetails(values.subject, values.publicKey, values.privateKey);

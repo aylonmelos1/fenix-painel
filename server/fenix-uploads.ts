@@ -33,9 +33,7 @@ export type FenixUploadContext = {
 export const FENIX_UPLOAD_BLOCKED_MESSAGE =
   'Envio ao CBMBA bloqueado: contrato multipart e leitura de recebimento ainda sem homologacao. Arquivo segue guardado apenas no Painel.';
 
-export function isFenixUploadSendEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return String(env.FENIX_UPLOAD_SEND_ENABLED || '').trim() === '1';
-}
+export { isFenixUploadSendEnabled } from './core/config.js';
 
 export const FENIX_UPLOAD_CONTEXTS: FenixUploadContext[] = [
   {

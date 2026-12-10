@@ -1,4 +1,5 @@
 import './env.js';
+import { isProductionEnv, serverPort } from './core/config.js';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -21,8 +22,8 @@ import { FENIX_EDIFICACAO_FILTER_KEYS, FENIX_PROJETO_TECNICO_FILTER_KEYS, FENIX_
 
 const app = express();
 const logger = new Logger({ name: 'fenix-painel', minLevel: 3 });
-const port = Number(process.env.PORT || 3001);
-const isProduction = process.env.NODE_ENV === 'production';
+const port = serverPort();
+const isProduction = isProductionEnv();
 const COOKIE_NAME = 'fenix_painel_session';
 const PROCESS_MENU_FILTERS_SETTING = 'process_menu_filters';
 const PROCESS_MENU_KEYS = ['analysis', 'notified', 'stopped', 'certificates', 'projects'] as const;

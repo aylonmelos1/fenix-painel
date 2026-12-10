@@ -1,6 +1,7 @@
 import { randomUUID, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import OpenAI from 'openai';
+import { it14ClientSecret } from './core/config.js';
 import { db } from './store.js';
 import { seal, unseal } from './crypto.js';
 
@@ -1483,7 +1484,7 @@ export async function lookupCnpjAndIt14(
     const cookieId = cookieMatch ? cookieMatch[1] : '';
     const { seed, timestamp } = (await handshakeRes.json()) as { seed: string; timestamp: number };
 
-    const secret = process.env.IT14_CLIENT_SECRET || 'calcrisco-client-secret-v1';
+    const secret = it14ClientSecret();
     const signature = createHmac('sha256', secret)
       .update(`${seed}${timestamp}${cookieId}`)
       .digest('hex');

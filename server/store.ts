@@ -1,11 +1,12 @@
 import Database from 'better-sqlite3';
+import { dataDirPath } from './core/config.js';
 import { randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 
 export const SESSION_TTL_MS = 48 * 60 * 60 * 1000;
 
-const dataDir = resolve(process.env.DATA_DIR || join(process.cwd(), 'data'));
+const dataDir = dataDirPath();
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 const keyPath = join(dataDir, '.local-key');
 let masterKey: Buffer;

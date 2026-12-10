@@ -1,5 +1,6 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { CookieJar } from 'tough-cookie';
+import { fenixUpstream, isProductionEnv } from './core/config.js';
 import { db, getSetting, seal, unseal } from './store.js';
 import { compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver } from './fenix-version.js';
 export { FENIX_FALLBACK_FRONTEND_VERSION, FENIX_DETECTED_VERSION_SETTING, clearFenixFrontendDetectionCache, compareSemver, detectFenixFrontendVersion, getFenixFrontendVersion, isExplicitFenixVersionRejection, isValidSemver, parseFenixBundleHash, parseFenixFrontendVersion, readBoundedResponseText, resetFenixFrontendVersionCache } from './fenix-version.js';
@@ -7,20 +8,7 @@ import { enqueuePushDelivery } from './push.js';
 import { detectProcessChanges, type ProcessSyncState } from './sync-changes.js';
 import { deliverWebhookLogged, WEBHOOK_SETTING, type ProcessWebhookDocument, type ProcessWebhookPayload } from './webhook.js';
 
-const OFFICIAL_FENIX_ORIGIN = 'https://fenix.cbm.ba.gov.br';
-const FENIX_ORIGIN = (() => {
-  const configured = process.env.FENIX_BASE_URL || OFFICIAL_FENIX_ORIGIN;
-  const url = new URL(configured);
-  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new Error('FENIX_BASE_URL deve ser uma origem HTTPS sem caminho, credenciais ou parâmetros.');
-  }
-  return url.origin;
-})();
-const FENIX_PROXY_TOKEN = process.env.FENIX_BASE_URL && FENIX_ORIGIN !== OFFICIAL_FENIX_ORIGIN
-  ? process.env.FENIX_PROXY_TOKEN || '' : '';
-if (process.env.FENIX_BASE_URL && FENIX_ORIGIN !== OFFICIAL_FENIX_ORIGIN && !FENIX_PROXY_TOKEN) {
-  throw new Error('FENIX_PROXY_TOKEN é obrigatório quando FENIX_BASE_URL aponta para o proxy Cloudflare.');
-}
+const { origin: FENIX_ORIGIN, proxyToken: FENIX_PROXY_TOKEN } = fenixUpstream();
 export const HCAPTCHA_SITE_KEY = 'e94868de-18ba-4314-b0ce-c7c84a1440b6';
 // Versão do frontend Vue do Fênix. O bundle vivo em 10/11/2026 (`js/app.05d2a1c1.js`,
 // `info:{version:"2.19.2"}`) é a fonte primária via detecção anônima do índice público;
@@ -1640,7 +1628,7 @@ export async function syncFenixUser(userId: string) {
   if (webhookUrl) {
     for (const event of webhookEvents) {
       void addProcessDocumentsToWebhook(userId, event)
-        .then((enrichedEvent) => deliverWebhookLogged(connection?.owner_user_id || userId, webhookUrl, enrichedEvent, process.env.NODE_ENV === 'production', 'automatic', undefined, connection?.id || null))
+        .then((enrichedEvent) => deliverWebhookLogged(connection?.owner_user_id || userId, webhookUrl, enrichedEvent, isProductionEnv(), 'automatic', undefined, connection?.id || null))
         .catch((error) => {
           const status = error instanceof Error && /^Webhook retornou HTTP \d+\.$/.test(error.message)
             ? error.message.replace(/\D/g, '') : 'falha de rede ou validação';

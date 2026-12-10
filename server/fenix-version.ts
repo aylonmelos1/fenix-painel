@@ -1,9 +1,9 @@
+import { fenixFrontendVersionEnv, fenixDetectionTarget } from './core/config.js';
 import { getSetting, setSetting } from './store.js';
 
 export const FENIX_FALLBACK_FRONTEND_VERSION = '2.19.2';
 export const FENIX_DETECTED_VERSION_SETTING = 'fenix_detected_frontend_version';
 
-const OFFICIAL_FENIX_ORIGIN = 'https://fenix.cbm.ba.gov.br';
 const BUNDLE_CACHE_TTL_MS = 15 * 60_000;
 const BUNDLE_FAILURE_COOLDOWN_MS = 60_000;
 const BUNDLE_FETCH_TIMEOUT_MS = 4_000;
@@ -88,7 +88,7 @@ export async function readBoundedResponseText(response: Response, maxBytes: numb
 }
 
 function configuredFrontendVersion(): string | null {
-  const configured = process.env.FENIX_FRONTEND_VERSION?.trim();
+  const configured = fenixFrontendVersionEnv();
   return isValidSemver(configured) ? configured : null;
 }
 
@@ -124,18 +124,6 @@ export function clearFenixFrontendDetectionCache() {
 
 export const resetFenixFrontendVersionCache = clearFenixFrontendDetectionCache;
 
-function detectionTarget(): { origin: string; proxyToken: string } {
-  const configured = process.env.FENIX_BASE_URL?.trim();
-  const proxyToken = process.env.FENIX_PROXY_TOKEN?.trim() ?? '';
-  if (configured && proxyToken) {
-    try {
-      const url = new URL(configured);
-      if (url.protocol === 'https:' && url.origin !== OFFICIAL_FENIX_ORIGIN) return { origin: url.origin, proxyToken };
-    } catch {}
-  }
-  return { origin: OFFICIAL_FENIX_ORIGIN, proxyToken: '' };
-}
-
 export async function detectFenixFrontendVersion(
   input?: FenixFrontendDetectionOptions | typeof fetch
 ): Promise<DetectionResult> {
@@ -150,7 +138,7 @@ export async function detectFenixFrontendVersion(
   const run = async (): Promise<DetectionResult> => {
     try {
       const fetchFn = options.fetchImpl ?? globalThis.fetch;
-      const { origin, proxyToken } = detectionTarget();
+      const { origin, proxyToken } = fenixDetectionTarget();
       const headersFor = (accept: string) => {
         const headers = new Headers({ Accept: accept, Origin: origin, Referer: origin + '/' });
         if (proxyToken) headers.set('X-Fenix-MCP-Proxy-Key', proxyToken);
