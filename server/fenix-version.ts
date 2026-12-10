@@ -124,6 +124,18 @@ export function clearFenixFrontendDetectionCache() {
 
 export const resetFenixFrontendVersionCache = clearFenixFrontendDetectionCache;
 
+function detectionTarget(): { origin: string; proxyToken: string } {
+  const configured = process.env.FENIX_BASE_URL?.trim();
+  const proxyToken = process.env.FENIX_PROXY_TOKEN?.trim() ?? '';
+  if (configured && proxyToken) {
+    try {
+      const url = new URL(configured);
+      if (url.protocol === 'https:' && url.origin !== OFFICIAL_FENIX_ORIGIN) return { origin: url.origin, proxyToken };
+    } catch {}
+  }
+  return { origin: OFFICIAL_FENIX_ORIGIN, proxyToken: '' };
+}
+
 export async function detectFenixFrontendVersion(
   input?: FenixFrontendDetectionOptions | typeof fetch
 ): Promise<DetectionResult> {
@@ -138,8 +150,12 @@ export async function detectFenixFrontendVersion(
   const run = async (): Promise<DetectionResult> => {
     try {
       const fetchFn = options.fetchImpl ?? globalThis.fetch;
-      const origin = OFFICIAL_FENIX_ORIGIN;
-      const headersFor = (accept: string) => new Headers({ Accept: accept, Origin: origin, Referer: origin + '/' });
+      const { origin, proxyToken } = detectionTarget();
+      const headersFor = (accept: string) => {
+        const headers = new Headers({ Accept: accept, Origin: origin, Referer: origin + '/' });
+        if (proxyToken) headers.set('X-Fenix-MCP-Proxy-Key', proxyToken);
+        return headers;
+      };
       const indexUrl = new URL('/', origin);
       const indexResponse = await fetchFn(indexUrl, {
         method: 'GET', headers: headersFor('text/html,application/xhtml+xml,application/json;q=0.9'),
@@ -157,6 +173,7 @@ export async function detectFenixFrontendVersion(
         bundleHash = parseFenixBundleHash(indexText);
         if (!bundleHash) throw new Error('Bundle ausente ou ambíguo no índice.');
         const bundleUrl = new URL('/js/app.' + bundleHash + '.js', origin);
+        if (bundleUrl.origin !== origin) throw new Error('Origem do bundle inesperada.');
         const bundleResponse = await fetchFn(bundleUrl, {
           method: 'GET', headers: headersFor('application/javascript,text/javascript,*/*;q=0.8'),
           signal: AbortSignal.timeout(BUNDLE_FETCH_TIMEOUT_MS), redirect: 'manual'
