@@ -6,6 +6,7 @@ import {
   buildCertificateExpiryItems,
   canManuallyRetryCertificateExpiryDelivery,
   certificateExpiryDeferredRetryDelayMs,
+  certificateExpiryDigestOwnerIds,
   certificateExpiryDeliveryLogSummary,
   certificateExpiryIdempotencyKey,
   certificateExpiryRetryDelayMs,
@@ -204,9 +205,16 @@ export function registerCertificateExpiryTests(register: typeof test): void {
     assert.throws(() => parseCertificateExpirySettings({ ...baseSettings, time: '24:00' }), /HH:mm/);
   });
 
-  register('D10 conta principal só participa após opt-in explícito', () => {
+  register('D10 opt-in da conta principal e exclusão de conectadas do agendamento principal', () => {
     assert.deepEqual(selectEligibleCertificateExpiryAccounts('owner', false, []), []);
     assert.deepEqual(selectEligibleCertificateExpiryAccounts('owner', true, []).map((account) => account.key), ['primary']);
+    const database = dispatchDatabase();
+    database.prepare('INSERT INTO fenix_connections(id,owner_user_id,data_user_id,label,status,paused,webhook_enabled) VALUES (?,?,?,?,?,?,?)')
+      .run('conn-off', 'owner', 'data-1', 'Opt-out', 'active', 0, 0);
+    database.prepare('INSERT INTO fenix_connections(id,owner_user_id,data_user_id,label,status,paused,webhook_enabled) VALUES (?,?,?,?,?,?,?)')
+      .run('conn-on', 'owner', 'data-2', 'Opt-in', 'active', 0, 1);
+    assert.deepEqual(certificateExpiryDigestOwnerIds(database), ['owner']);
+    database.close();
   });
 
   register('D11 contas conectadas exigem opt-in ativo e conexão não pausada', () => {
@@ -228,6 +236,8 @@ export function registerCertificateExpiryTests(register: typeof test): void {
       .run('conn-1', 'owner', 'data-1', 'Conta um', 'active', 0, 1);
     database.prepare('INSERT INTO fenix_connections(id,owner_user_id,data_user_id,label,status,paused,webhook_enabled) VALUES (?,?,?,?,?,?,?)')
       .run('conn-2', 'owner', 'data-2', 'Conta dois', 'active', 0, 1);
+    const ownerIds = certificateExpiryDigestOwnerIds(database);
+    assert.deepEqual(ownerIds, ['owner']);
     insertBuildingAndProcess(database, 'owner', null, 'building-primary', 'Principal', 'process-primary', 'P-PRIMARY');
     insertBuildingAndProcess(database, 'data-1', 'conn-1', 'building-1', 'Edificação um', 'process-1', 'P-1');
     insertBuildingAndProcess(database, 'data-2', 'conn-2', 'building-2', 'Edificação dois', 'process-2', 'P-2');
@@ -249,10 +259,10 @@ export function registerCertificateExpiryTests(register: typeof test): void {
       }
     };
     const now = new Date('2027-05-01T11:00:00.000Z');
-    await Promise.all([
-      dispatchDueCertificateExpiryDigests(database, 'owner', baseSettings, 'https://example.test/hook', true, now, adapters),
-      dispatchDueCertificateExpiryDigests(database, 'owner', baseSettings, 'https://example.test/hook', true, now, adapters)
-    ]);
+    await Promise.all(ownerIds.flatMap((ownerUserId) => [
+      dispatchDueCertificateExpiryDigests(database, ownerUserId, baseSettings, 'https://example.test/hook', true, now, adapters),
+      dispatchDueCertificateExpiryDigests(database, ownerUserId, baseSettings, 'https://example.test/hook', true, now, adapters)
+    ]));
     assert.equal(sent.length, 3);
     assert.deepEqual(sent.map((entry) => entry.sourceConnectionId).sort(), [null, 'conn-1', 'conn-2']);
     const protocols = sent.map((entry) => {
