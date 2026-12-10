@@ -1,81 +1,15 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { tmpdir } from 'node:os';
-import Database from 'better-sqlite3';
 import { test } from 'node:test';
-
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-
-async function freePort() {
-  const server = createServer();
-  await new Promise<void>((resolveListen, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolveListen));
-  const port = (server.address() as { port: number }).port;
-  await new Promise<void>((resolveClose, reject) => server.close((error) => error ? reject(error) : resolveClose()));
-  return port;
-}
-
-const wait = (milliseconds: number) => new Promise((resolveWait) => setTimeout(resolveWait, milliseconds));
+import { startServer } from './test-support/server-harness.js';
 
 test('settings/ai routes require a panel session and leave the key untouched without one', { timeout: 30_000 }, async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'fenix-settings-ai-'));
-  const port = await freePort();
-  const baseUrl = `http://127.0.0.1:${port}`;
+  const harness = await startServer({ prefix: 'fenix-settings-ai' });
+  t.after(() => harness.stop());
+  const { baseUrl, panelDb } = harness;
 
-  const child = spawn(process.execPath, [join(projectRoot, 'node_modules/tsx/dist/cli.mjs'), join(projectRoot, 'server/index.ts')], {
-    cwd: directory,
-    env: { ...process.env, DATA_DIR: join(directory, 'data'), PORT: String(port), NODE_ENV: 'test', FENIX_PROXY_TOKEN: '' },
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
-
-  let serverOutput = '';
-  child.stdout.setEncoding('utf8').on('data', (chunk) => { serverOutput += chunk; });
-  child.stderr.setEncoding('utf8').on('data', (chunk) => { serverOutput += chunk; });
-
-  let panelDb: Database.Database | undefined;
-
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGTERM');
-      await once(child, 'exit');
-    }
-    panelDb?.close();
-    await rm(directory, { recursive: true, force: true });
-  });
-
-  let ready = false;
-  for (let attempt = 0; attempt < 80; attempt++) {
-    if (child.exitCode !== null) throw new Error(`Painel encerrou inesperadamente.\n${serverOutput}`);
-    try {
-      const response = await fetch(`${baseUrl}/api/config`);
-      if (response.ok) { ready = true; break; }
-    } catch {
-      await wait(0);
-    }
-    await wait(100);
-  }
-  assert.ok(ready, `Servidor de teste não iniciou a tempo.\n${serverOutput}`);
-
-  panelDb = new Database(join(directory, 'data', 'fenix-painel.sqlite'));
-  const userId = 'fenix:14574';
-  const sessionToken = 'test-panel-session-token-settings';
-  const now = new Date().toISOString();
-  panelDb.prepare(`INSERT INTO users (id, fenix_user_id, name, email, session_ciphertext, demo, created_at)
-    VALUES (?, ?, ?, ?, ?, 0, ?)`).run(userId, '14574', 'Empresa Principal Ltda', 'principal@example.test', 'x', now);
-  panelDb.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(
-    createHash('sha256').update(sessionToken).digest('hex'),
-    userId,
-    now,
-    new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString()
-  );
-  const auth = { Cookie: `fenix_painel_session=${sessionToken}` };
+  const auth = harness.createSession(harness.seedUser()).headers;
   const json = { 'Content-Type': 'application/json' };
-  const storedKey = () => (panelDb!.prepare("SELECT value_ciphertext AS value FROM settings WHERE key = 'openai_api_key'").get() as { value: string } | undefined)?.value;
+  const storedKey = () => (panelDb.prepare("SELECT value_ciphertext AS value FROM settings WHERE key = 'openai_api_key'").get() as { value: string } | undefined)?.value;
 
   const anonGet = await fetch(`${baseUrl}/api/settings/ai`);
   assert.equal(anonGet.status, 401);
