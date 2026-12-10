@@ -4,7 +4,7 @@
 
 Em Configurações > Integrações, escolha os dias restantes, o horário local e o fuso IANA. Os valores iniciais são 30 dias, 08:00 e America/Bahia. A lista aceita até 20 números inteiros positivos, únicos e em ordem crescente; uma lista vazia desativa os avisos.
 
-A conta principal começa sem opt-in. Ative “Incluir a conta principal” para incluí-la. Cada conta conectada participa apenas quando seu opt-in de webhook existente está ligado e a conexão está ativa e não pausada. O resumo usa a URL e o transporte de webhook já configurados.
+A conta principal começa sem opt-in. Ative “Incluir a conta principal” para incluí-la. Cada conta conectada participa apenas quando seu opt-in de webhook existente está ligado e a conexão está ativa e não pausada. O payload usa uma referência estável da conexão e o rótulo genérico “Conta conectada”; o rótulo livre da conexão não é copiado para payload nem para logs. O resumo usa a URL e o transporte de webhook já configurados.
 
 ## Conteúdo e calendário
 
