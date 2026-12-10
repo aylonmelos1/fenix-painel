@@ -3556,6 +3556,44 @@ function OdooIntegrationSettings() {
   </section>;
 }
 
+type CertificateExpirySettings = { days: number[]; time: string; timeZone: string; includePrimary: boolean };
+
+function CertificateExpiryIntegration() {
+  const [daysText, setDaysText] = useState('30');
+  const [time, setTime] = useState('08:00');
+  const [timeZone, setTimeZone] = useState('America/Bahia');
+  const [includePrimary, setIncludePrimary] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api<{ settings: CertificateExpirySettings }>('/api/settings/certificate-expiry').then(({ settings }) => {
+      setDaysText(settings.days.join(', ')); setTime(settings.time); setTimeZone(settings.timeZone); setIncludePrimary(settings.includePrimary);
+    }).catch((e) => setError(e.message));
+  }, []);
+  async function save(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setMessage(''); setError('');
+    try {
+      const days = daysText.split(/[,\s;]+/).filter(Boolean).map(Number);
+      const result = await api<{ settings: CertificateExpirySettings }>('/api/settings/certificate-expiry', { method: 'PUT', body: JSON.stringify({ settings: { days, time, timeZone: timeZone.trim(), includePrimary } }) });
+      setDaysText(result.settings.days.join(', ')); setMessage(result.settings.days.length ? 'Avisos de validade salvos.' : 'Avisos de validade desativados.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível salvar os avisos de validade.'); }
+    finally { setBusy(false); }
+  }
+  return <section className="settings-card">
+    <div className="settings-card-heading"><span className="settings-card-icon connection-icon"><CalendarClock size={19} /></span><div><h2>Avisos de validade AVCB/CLCB</h2><p>Um resumo diário por conta, enviado ao webhook, com os certificados que chegam exatamente aos prazos escolhidos.</p></div></div>
+    <form className="settings-form" onSubmit={(event) => void save(event)}>
+      <label>Dias restantes para avisar<input value={daysText} onChange={(event) => setDaysText(event.target.value)} placeholder="90, 60, 30" /></label>
+      <small className="field-hint">Até 20 números inteiros positivos, sem repetir. Deixe vazio para desativar.</small>
+      <label>Horário local<input type="time" required value={time} onChange={(event) => setTime(event.target.value)} /></label>
+      <label>Fuso horário<input required value={timeZone} onChange={(event) => setTimeZone(event.target.value)} placeholder="America/Bahia" /></label>
+      <label className="connection-webhook-toggle"><input type="checkbox" checked={includePrimary} onChange={(event) => setIncludePrimary(event.target.checked)} /><span><b>Incluir a conta principal</b><small>As contas conectadas entram pelo botão de webhook de cada conta.</small></span></label>
+      {message && <div className="settings-message">{message}</div>}{error && <div className="settings-message error">{error}</div>}
+      <div className="settings-actions"><button type="submit" className="button button-teal" disabled={busy}>{busy ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />} Salvar avisos</button></div>
+    </form>
+  </section>;
+}
+
 function WebhookIntegration() {
   const [configured, setConfigured] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -3629,7 +3667,7 @@ function WebhookLogContent({ demo }: { demo: boolean }) {
   async function resend(delivery: WebhookDeliveryLog) {
     setResendingId(delivery.id); setMessage(''); setError('');
     try {
-      const result = await api<{ delivered: boolean; message: string; error?: string }>(`/api/webhook/log/${delivery.id}/resend`, { method: 'POST' });
+      const result = await api<{ delivered: boolean; message: string; error?: string }>(delivery.event === 'certificate.expiry.digest' ? `/api/certificate-expiry/deliveries/${delivery.id}/resend` : `/api/webhook/log/${delivery.id}/resend`, { method: 'POST' });
       if (result.delivered) setMessage(`${result.message} · ${delivery.protocol || delivery.title}`);
       else setError(`${result.message} ${result.error || ''}`);
       await load();
@@ -3649,7 +3687,7 @@ function WebhookLogContent({ demo }: { demo: boolean }) {
           <div className="webhook-log-documents"><b>Documentos ({item.documents.length})</b>{item.documents.length ? <div>{item.documents.map((doc, index) => <span className={`webhook-document-chip ${doc.availability === 'included' ? 'included' : ''}`} key={`${doc.name}-${index}`} title={`${doc.type} · ${doc.source}`}><FileText size={13} />{doc.name}{doc.availability === 'included' ? ' · Base64' : ' · metadados'}</span>)}</div> : <small>Nenhum documento associado</small>}</div>
           {item.lastError && <p className="webhook-log-error"><CircleAlert size={14} />{item.lastError}</p>}
           <details className="webhook-attempt-details"><summary>{item.attempts} {item.attempts === 1 ? 'tentativa' : 'tentativas'} · ver histórico</summary>{item.attemptHistory.map((attempt, index) => <div key={`${attempt.attemptedAt}-${index}`}><span>{formatWebhookDate(attempt.attemptedAt)} · {attempt.source === 'manual' ? 'reenvio manual' : attempt.source === 'test' ? 'teste' : 'automático'}</span><b>{attempt.status === 'delivered' ? 'Entregue' : 'Falhou'}{attempt.httpStatus ? ` · HTTP ${attempt.httpStatus}` : ''}</b>{attempt.error && <small>{attempt.error}</small>}</div>)}</details>
-        </div><div className="webhook-log-row-action"><button className="button button-outline" onClick={() => void resend(item)} disabled={resendingId !== null || demo}>{resendingId === item.id ? <LoaderCircle size={15} className="spin" /> : <RotateCcw size={15} />} Reenviar</button></div>
+        </div><div className="webhook-log-row-action"><button className="button button-outline" onClick={() => void resend(item)} disabled={resendingId !== null || demo || (item.event === 'certificate.expiry.digest' && item.status !== 'failed')}>{resendingId === item.id ? <LoaderCircle size={15} className="spin" /> : <RotateCcw size={15} />} Reenviar</button></div>
       </article>)}</div>}
     </div>
   </div>;
@@ -3764,7 +3802,7 @@ function FenixConnectionsPanel({ user, revision, onAdd, onManage, onReauthentica
       <div className="fenix-connection-top"><span className="connection-company-icon"><Cloud size={18} /></span><div className="fenix-connection-title"><div><b>{connection.label}</b><span className={`settings-status ${connection.status === 'active' ? 'active' : ''}`}><i />{connectionStatusLabel(connection.status)}</span></div><small>{connection.selectedCount} {connection.selectedCount === 1 ? 'edificação acompanhada' : 'edificações acompanhadas'}{connection.selectedCount ? '' : ' · solicitações da conta continuam sincronizadas'} · última consulta {connection.lastSync ? formatDate(connection.lastSync) : 'ainda não realizada'}</small>{connection.syncMessage && connection.status !== 'active' && <small className="connection-last-error">{connection.syncMessage}</small>}</div></div>
       {editingId === connection.id && <form className="connection-rename-form" onSubmit={(event) => { event.preventDefault(); void saveLabel(connection); }}><label>Nome desta conexão<input value={editingLabel} maxLength={60} onChange={(event) => setEditingLabel(event.target.value)} autoFocus /></label><button className="button button-teal button-sm" disabled={busyId === connection.id}><Check size={14} /> Salvar</button><button className="button button-outline button-sm" type="button" onClick={() => setEditingId('')}>Cancelar</button></form>}
       <div className="fenix-connection-actions"><button className="button button-outline button-sm" onClick={() => onManage(connection)}><Building2 size={14} /> Gerenciar edificações</button>{connection.status === 'reauth_required' && <button className="button button-outline button-sm" onClick={() => onReauthenticate(connection)}><KeyRound size={14} /> Reconectar</button>}<button className="button button-outline button-sm" onClick={() => void sync(connection)} disabled={busyId === connection.id || connection.paused} title={!connection.selectedCount ? 'Atualiza as solicitações da conta; nenhuma edificação está selecionada.' : undefined}>{busyId === connection.id ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />} Atualizar</button><button className="button button-outline button-sm" onClick={() => void update(connection, { paused: !connection.paused }, connection.paused ? 'Sincronização retomada.' : 'Sincronização pausada.') } disabled={busyId === connection.id}>{connection.paused ? <Play size={14} /> : <Pause size={14} />}{connection.paused ? 'Retomar' : 'Pausar'}</button><button className="button button-outline button-sm" onClick={() => { setEditingId(connection.id); setEditingLabel(connection.label); setError(''); }}><Pencil size={14} /> Renomear</button><button className="button button-danger button-sm" onClick={() => setConfirmRemoveId(confirmRemoveId === connection.id ? '' : connection.id)} disabled={busyId === connection.id}><Trash2 size={14} /> Remover</button></div>
-      <label className="connection-webhook-toggle"><input type="checkbox" checked={connection.webhookEnabled} onChange={(event) => void update(connection, { webhookEnabled: event.target.checked }, event.target.checked ? 'Mudanças dessa conta serão enviadas ao webhook.' : 'O webhook foi desativado para essa conta.')} /><span><b>Enviar mudanças ao webhook</b><small>Desativado por padrão para novas contas.</small></span></label>
+      <label className="connection-webhook-toggle"><input type="checkbox" checked={connection.webhookEnabled} onChange={(event) => void update(connection, { webhookEnabled: event.target.checked }, event.target.checked ? 'Mudanças dessa conta serão enviadas ao webhook.' : 'O webhook foi desativado para essa conta.')} /><span><b>Enviar mudanças e avisos de validade ao webhook</b><small>Desativado por padrão para novas contas.</small></span></label>
       {confirmRemoveId === connection.id && <div className="connection-delete-confirm" role="alert"><b>Excluir conexão e dados locais?</b><p>A sessão, as edificações, processos, históricos, notificações e conversas dessa conta serão apagados do painel. Isso não altera o Fênix.</p><button className="button button-danger button-sm" onClick={() => void remove(connection)} disabled={busyId === connection.id}>{busyId === connection.id ? 'Excluindo…' : 'Excluir conexão e dados'}</button><button className="button button-outline button-sm" onClick={() => setConfirmRemoveId('')}>Cancelar</button></div>}
     </article>)}</div> : <div className="connection-empty"><Cloud size={20} /><b>Nenhuma conta de cliente conectada</b><span>Adicione uma conta Fênix para selecionar edificações de clientes.</span>{user.demo && <small>Entre com uma conta real da empresa para conectar contas adicionais.</small>}</div>}
   </section>;
@@ -3974,6 +4012,7 @@ const SETTINGS_ANCHORS = {
   integracoes: [
     { id: 'settings-integration-odoo', label: 'Integração Odoo' },
     { id: 'settings-integration-webhook', label: 'Webhook' },
+    { id: 'settings-integration-certificate-expiry', label: 'Avisos de validade' },
     { id: 'settings-integration-webhook-log', label: 'Log de entregas' }
   ]
 } as const;
@@ -4041,6 +4080,7 @@ const ANCHOR_SECTIONS: Record<string, typeof SETTINGS_SECTIONS[number]['id']> = 
   'settings-ai-privacy': 'assistente',
   'settings-integration-odoo': 'integracoes',
   'settings-integration-webhook': 'integracoes',
+  'settings-integration-certificate-expiry': 'integracoes',
   'settings-integration-webhook-log': 'integracoes'
 };
 
@@ -4147,6 +4187,7 @@ function SettingsPage() {
       <section className="settings-tab-panel" aria-labelledby="settings-section-title" hidden={activeSection !== 'integracoes'}>
         <div className="settings-anchor-target" id="settings-integration-odoo" data-settings-anchor="Integração Odoo"><OdooIntegrationSettings /></div>
         <div className="settings-anchor-target" id="settings-integration-webhook" data-settings-anchor="Webhook"><WebhookIntegration /></div>
+        <div className="settings-anchor-target" id="settings-integration-certificate-expiry" data-settings-anchor="Avisos de validade"><CertificateExpiryIntegration /></div>
         <div className="settings-anchor-target" id="settings-integration-webhook-log" data-settings-anchor="Log de entregas"><WebhookLogContent demo={user.demo} /></div>
       </section>
     </div>

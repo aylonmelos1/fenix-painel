@@ -298,19 +298,49 @@ CREATE INDEX IF NOT EXISTS webhook_deliveries_source ON webhook_deliveries(sourc
 CREATE UNIQUE INDEX IF NOT EXISTS notifications_unique_event ON notifications(user_id,dedupe_key,title,message,created_at);
 `;
 
+const certificateExpirySchema = `
+CREATE TABLE certificate_expiry_digests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  account_key TEXT NOT NULL,
+  local_date TEXT NOT NULL,
+  time_zone TEXT NOT NULL,
+  delivery_id INTEGER REFERENCES webhook_deliveries(id) ON DELETE SET NULL,
+  automatic_attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  UNIQUE(owner_user_id, account_key, local_date)
+);
+CREATE INDEX certificate_expiry_digests_delivery ON certificate_expiry_digests(delivery_id);
+CREATE TABLE certificate_expiry_digest_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  digest_id INTEGER NOT NULL REFERENCES certificate_expiry_digests(id) ON DELETE CASCADE,
+  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  account_key TEXT NOT NULL,
+  building_id TEXT NOT NULL,
+  process_id TEXT NOT NULL,
+  certificate_type TEXT NOT NULL CHECK(certificate_type IN ('AVCB', 'CLCB')),
+  valid_until TEXT NOT NULL,
+  threshold_days INTEGER NOT NULL CHECK(threshold_days > 0),
+  UNIQUE(owner_user_id, account_key, building_id, process_id, certificate_type, valid_until, threshold_days)
+);
+`;
+
 export const migrations: Migration[] = [
   (db) => {
     db.exec(baselineSchema);
+  },
+  (db) => {
+    db.exec(certificateExpirySchema);
   }
 ];
 
-export function migrate(db: Database.Database) {
+export function migrate(db: Database.Database, target = migrations.length) {
   const current = db.pragma('user_version', { simple: true }) as number;
   if (current > migrations.length) {
     throw new Error(`Banco na versão ${current}, mas este código só conhece até a ${migrations.length}.`);
   }
   for (const [version, run] of migrations.entries()) {
-    if (version < current) continue;
+    if (version < current || version >= target) continue;
     db.transaction(() => {
       run(db);
       db.pragma(`user_version = ${version + 1}`);

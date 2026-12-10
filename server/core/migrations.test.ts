@@ -39,9 +39,19 @@ function legacyDatabase() {
 
 test('a fresh database matches the schema produced by the pre-migration code', () => {
   const db = new Database(':memory:');
-  migrate(db);
+  migrate(db, 1);
   assert.deepEqual(snapshot(db), expected);
-  assert.equal(db.pragma('user_version', { simple: true }), migrations.length);
+  assert.equal(db.pragma('user_version', { simple: true }), 1);
+});
+
+test('migration 2 adds the certificate expiry tables on top of the baseline', () => {
+  const db = new Database(':memory:');
+  migrate(db, 1);
+  const baselineTables = Object.keys(snapshot(db).tables);
+  migrate(db);
+  assert.equal(db.pragma('user_version', { simple: true }), 2);
+  const added = Object.keys(snapshot(db).tables).filter((name) => !baselineTables.includes(name)).sort();
+  assert.deepEqual(added, ['certificate_expiry_digest_items', 'certificate_expiry_digests']);
 });
 
 test('a legacy database at user_version 0 only gets its version set', () => {
@@ -51,8 +61,8 @@ test('a legacy database at user_version 0 only gets its version set', () => {
   db.prepare("INSERT INTO notifications (user_id, title, message, dedupe_key, created_at) VALUES ('u1', 't', 'm', 'd', '2026-01-01T00:00:00.000Z')").run();
   const before = snapshot(db);
   assert.equal(db.pragma('user_version', { simple: true }), 0);
-  migrate(db);
-  assert.equal(db.pragma('user_version', { simple: true }), migrations.length);
+  migrate(db, 1);
+  assert.equal(db.pragma('user_version', { simple: true }), 1);
   assert.deepEqual(snapshot(db), before);
   assert.deepEqual(snapshot(db), expected);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n, 1);

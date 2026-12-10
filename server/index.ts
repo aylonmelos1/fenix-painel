@@ -18,6 +18,8 @@ import { addProcessDocumentsToWebhook, computeFenixProcessActions, detectFenixFr
 import { acquireDraftSubmissionLock, deleteProjectDraft, getFenixDomains, getProjectDraft, isProjectEditDraft, listProjectDrafts, lookupCnpjAndIt14, runDraftAiAssistant, streamDraftAiAssistant, simulateProjectDraft, updateDraftSimulation, updateDraftSubmission, upsertProjectDraft, type ProjectDraftInput, type ProjectDraftMetadata, type DraftAiAssistantRequest } from './project-drafts.js';
 import { buildFenixTechnicalProjectUpdatePayload, isFenixRequestModifiedError, resolveFenixRequestEditAction, submitFenixTechnicalProjectUpdate, verifyFenixTechnicalProjectUpdate } from './fenix-project-edit.js';
 import { resolveFenixBuildingRemoteId, resolveFenixTechnicalProjectRemoteId } from './fenix-project-edit.js';
+import { certificateExpiryRouter } from './modules/certificate-expiry/index.js';
+import { startCertificateExpiryJob } from './jobs/certificate-expiry.js';
 import { buildWebhookTestPayload, deliverWebhookLogged, getWebhookDeliveryLog, resendWebhookDelivery, validateWebhookUrl, WEBHOOK_SETTING } from './webhook.js';
 import { dispatchPendingPushDeliveries, getWebPushConfig, normalizePushSubscription, removePushSubscription, savePushSubscription } from './push.js';
 import { attachOdooDocument, createOdooActivity, createOdooInternalNote, findOdooProjectSuggestions, getOdooActivityAssignees, getOdooProject, getOdooProjectAttachment, getOdooProjectAttachmentPreviews, getOdooProjectStages, getOdooSettingsStatus, isOdooConfigured, odooProjectExists, OdooApiError, prepareOdooConfiguration, saveOdooConfiguration, searchOdooMentionPeople, setOdooProjectStage, updateOdooActivity, verifyOdooConfiguration, type OdooUploadFile } from './odoo.js';
@@ -4510,6 +4512,7 @@ app.delete('/api/settings/ai', (_req, res) => {
   res.json({ configured: false });
 });
 
+app.use('/api', certificateExpiryRouter);
 app.get('/api/settings/webhook', (_req, res) => {
   res.json({ configured: Boolean(getSetting(WEBHOOK_SETTING)) });
 });
@@ -4892,6 +4895,7 @@ void detectFenixFrontendVersion({ forceRefresh: true });
 const fenixVersionTimer = setInterval(() => void detectFenixFrontendVersion({ forceRefresh: true }), 10 * 60_000);
 const startupSyncTimer = setTimeout(() => void runDueSyncs(), 10_000);
 const syncTimer = setInterval(() => void runDueSyncs(), 60_000);
+const stopCertificateExpiryJob = startCertificateExpiryJob(() => logger.warn('Falha ao processar os avisos de validade de certificados.'));
 const pushDeliveryTimer = setInterval(() => {
   void dispatchPendingPushDeliveries().catch(() => logger.warn('Falha ao processar a fila de notificações em segundo plano.'));
 }, 10_000);
@@ -4899,6 +4903,7 @@ const pushDeliveryTimer = setInterval(() => {
 function shutdown() {
   clearInterval(syncTimer);
   clearInterval(pushDeliveryTimer);
+  stopCertificateExpiryJob();
   clearInterval(fenixVersionTimer);
   clearTimeout(startupSyncTimer);
   server.close(() => { db.close(); process.exit(0); });
