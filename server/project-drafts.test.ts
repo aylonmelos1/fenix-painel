@@ -21,7 +21,7 @@ import {
   type DraftAiStreamEvent,
   type ProjectDraftInput
 } from './project-drafts.js';
-import { db } from './store.js';
+import { db } from './core/db.js';
 
 test('getFenixDomains loads domains correctly from json', () => {
   const domains = getFenixDomains();

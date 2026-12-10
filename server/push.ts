@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import type { PushSubscription, WebPushError } from 'web-push';
 import { webPushVapid, type WebPushVapid } from './core/config.js';
-import { db, seal, unseal } from './store.js';
+import { db } from './core/db.js';
+import { seal, unseal } from './core/crypto.js';
 
 const require = createRequire(import.meta.url);
 const { sendNotification, setVapidDetails } = require('web-push') as typeof import('web-push');

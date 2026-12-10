@@ -3,7 +3,9 @@ import { isIP } from 'node:net';
 import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { db, getSetting, seal, unseal } from './store.js';
+import { db } from './core/db.js';
+import { seal, unseal } from './core/crypto.js';
+import { getSetting } from './store.js';
 
 const WEBHOOK_SETTING = 'notifications_webhook_url';
 const TIMEOUT_MS = 15_000;

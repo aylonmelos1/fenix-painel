@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import express from 'express';
 import { COOKIE_NAME, PUBLIC_API_ROUTES, sessionGate } from './auth.js';
 import { installHttpMiddleware } from './http.js';
-import { addSession, db } from '../store.js';
+import { db } from './db.js';
+import { addSession } from '../store.js';
 
 async function withApp(run: (baseUrl: string, calls: string[]) => Promise<void>) {
   const calls: string[] = [];

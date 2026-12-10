@@ -1,0 +1,2152 @@
+{
+ "master": [
+  {
+   "type": "index",
+   "name": "ai_chat_messages_session_created",
+   "tbl_name": "ai_chat_messages",
+   "sql": "CREATE INDEX ai_chat_messages_session_created ON ai_chat_messages(session_id, created_at)"
+  },
+  {
+   "type": "index",
+   "name": "ai_chat_sessions_user_updated",
+   "tbl_name": "ai_chat_sessions",
+   "sql": "CREATE INDEX ai_chat_sessions_user_updated ON ai_chat_sessions(user_id, updated_at DESC)"
+  },
+  {
+   "type": "index",
+   "name": "building_documents_owner_building",
+   "tbl_name": "building_documents",
+   "sql": "CREATE INDEX building_documents_owner_building ON building_documents(owner_user_id, building_id, created_at DESC)"
+  },
+  {
+   "type": "index",
+   "name": "buildings_source",
+   "tbl_name": "buildings",
+   "sql": "CREATE INDEX buildings_source ON buildings(source_connection_id, remote_id)"
+  },
+  {
+   "type": "index",
+   "name": "fenix_account_requests_source",
+   "tbl_name": "fenix_account_requests",
+   "sql": "CREATE INDEX fenix_account_requests_source ON fenix_account_requests(source_connection_id, remote_id)"
+  },
+  {
+   "type": "index",
+   "name": "fenix_account_requests_user_updated",
+   "tbl_name": "fenix_account_requests",
+   "sql": "CREATE INDEX fenix_account_requests_user_updated ON fenix_account_requests(user_id, updated_at DESC)"
+  },
+  {
+   "type": "index",
+   "name": "fenix_action_attempts_active_fingerprint",
+   "tbl_name": "fenix_action_attempts",
+   "sql": "CREATE UNIQUE INDEX fenix_action_attempts_active_fingerprint ON fenix_action_attempts(owner_user_id, fingerprint) WHERE status IN ('submitting', 'verification_pending')"
+  },
+  {
+   "type": "index",
+   "name": "fenix_action_attempts_owner_updated",
+   "tbl_name": "fenix_action_attempts",
+   "sql": "CREATE INDEX fenix_action_attempts_owner_updated ON fenix_action_attempts(owner_user_id, updated_at DESC)"
+  },
+  {
+   "type": "index",
+   "name": "fenix_connection_buildings_selected",
+   "tbl_name": "fenix_connection_buildings",
+   "sql": "CREATE INDEX fenix_connection_buildings_selected ON fenix_connection_buildings(connection_id, selected)"
+  },
+  {
+   "type": "index",
+   "name": "fenix_connections_owner",
+   "tbl_name": "fenix_connections",
+   "sql": "CREATE INDEX fenix_connections_owner ON fenix_connections(owner_user_id, created_at)"
+  },
+  {
+   "type": "index",
+   "name": "fenix_request_slots_requested_at",
+   "tbl_name": "fenix_request_slots",
+   "sql": "CREATE INDEX fenix_request_slots_requested_at ON fenix_request_slots(requested_at)"
+  },
+  {
+   "type": "index",
+   "name": "notifications_unique_event",
+   "tbl_name": "notifications",
+   "sql": "CREATE UNIQUE INDEX notifications_unique_event ON notifications(user_id,dedupe_key,title,message,created_at)"
+  },
+  {
+   "type": "index",
+   "name": "notifications_user_created",
+   "tbl_name": "notifications",
+   "sql": "CREATE INDEX notifications_user_created ON notifications(user_id, created_at DESC)"
+  },
+  {
+   "type": "index",
+   "name": "processes_source",
+   "tbl_name": "processes",
+   "sql": "CREATE INDEX processes_source ON processes(source_connection_id, remote_id)"
+  },
+  {
+   "type": "index",
+   "name": "push_deliveries_due",
+   "tbl_name": "push_deliveries",
+   "sql": "CREATE INDEX push_deliveries_due ON push_deliveries(status, next_attempt_at)"
+  },
+  {
+   "type": "index",
+   "name": "push_subscriptions_owner",
+   "tbl_name": "push_subscriptions",
+   "sql": "CREATE INDEX push_subscriptions_owner ON push_subscriptions(owner_user_id)"
+  },
+  {
+   "type": "index",
+   "name": "sessions_expires_at",
+   "tbl_name": "sessions",
+   "sql": "CREATE INDEX sessions_expires_at ON sessions(expires_at)"
+  },
+  {
+   "type": "index",
+   "name": "webhook_deliveries_source",
+   "tbl_name": "webhook_deliveries",
+   "sql": "CREATE INDEX webhook_deliveries_source ON webhook_deliveries(source_connection_id)"
+  },
+  {
+   "type": "index",
+   "name": "webhook_deliveries_user_created",
+   "tbl_name": "webhook_deliveries",
+   "sql": "CREATE INDEX webhook_deliveries_user_created ON webhook_deliveries(user_id, created_at DESC)"
+  },
+  {
+   "type": "index",
+   "name": "webhook_delivery_attempts_delivery",
+   "tbl_name": "webhook_delivery_attempts",
+   "sql": "CREATE INDEX webhook_delivery_attempts_delivery ON webhook_delivery_attempts(delivery_id, attempted_at DESC)"
+  },
+  {
+   "type": "table",
+   "name": "ai_chat_messages",
+   "tbl_name": "ai_chat_messages",
+   "sql": "CREATE TABLE ai_chat_messages (\n  id TEXT PRIMARY KEY,\n  session_id TEXT NOT NULL REFERENCES ai_chat_sessions(id) ON DELETE CASCADE,\n  role TEXT NOT NULL CHECK(role IN ('user','assistant')),\n  content TEXT NOT NULL,\n  reasoning_summary TEXT NOT NULL DEFAULT '',\n  sources_json TEXT NOT NULL DEFAULT '[]',\n  created_at TEXT NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "ai_chat_sessions",
+   "tbl_name": "ai_chat_sessions",
+   "sql": "CREATE TABLE ai_chat_sessions (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  building_id TEXT,\n  title TEXT NOT NULL DEFAULT 'Nova conversa',\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "building_document_upload_operations",
+   "tbl_name": "building_document_upload_operations",
+   "sql": "CREATE TABLE building_document_upload_operations (\n  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  building_id TEXT NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,\n  idempotency_key TEXT NOT NULL,\n  request_fingerprint TEXT NOT NULL,\n  created_at TEXT NOT NULL,\n  PRIMARY KEY(owner_user_id, idempotency_key)\n)"
+  },
+  {
+   "type": "table",
+   "name": "building_documents",
+   "tbl_name": "building_documents",
+   "sql": "CREATE TABLE building_documents (\n  id TEXT PRIMARY KEY,\n  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  building_id TEXT NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,\n  target_process_id TEXT,\n  name TEXT NOT NULL,\n  category_key TEXT NOT NULL,\n  mimetype TEXT NOT NULL,\n  size_bytes INTEGER NOT NULL CHECK(size_bytes > 0),\n  sha256 TEXT NOT NULL,\n  content_ciphertext BLOB NOT NULL,\n  send_status TEXT NOT NULL DEFAULT 'awaiting_contract',\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "buildings",
+   "tbl_name": "buildings",
+   "sql": "CREATE TABLE buildings (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  source_connection_id TEXT,\n  remote_id TEXT,\n  reference TEXT NOT NULL,\n  municipality TEXT NOT NULL DEFAULT '',\n  address TEXT NOT NULL DEFAULT '',\n  area REAL,\n  floors INTEGER,\n  height TEXT,\n  payload TEXT NOT NULL DEFAULT '{}',\n  updated_at TEXT NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "fenix_account_requests",
+   "tbl_name": "fenix_account_requests",
+   "sql": "CREATE TABLE fenix_account_requests (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  source_connection_id TEXT,\n  process_id TEXT NOT NULL DEFAULT '',\n  remote_id TEXT NOT NULL,\n  remote_building_id TEXT NOT NULL DEFAULT '',\n  building_id TEXT,\n  building_reference TEXT NOT NULL DEFAULT '',\n  municipality TEXT NOT NULL DEFAULT '',\n  protocol TEXT NOT NULL DEFAULT '',\n  request_number TEXT NOT NULL DEFAULT '',\n  protocol_number TEXT NOT NULL DEFAULT '',\n  service_type TEXT NOT NULL DEFAULT 'Solicitação',\n  status TEXT NOT NULL DEFAULT '',\n  renewal TEXT NOT NULL DEFAULT '',\n  event TEXT NOT NULL DEFAULT '',\n  protocol_date TEXT NOT NULL DEFAULT '',\n  notification_number TEXT NOT NULL DEFAULT '',\n  acp_protocol TEXT NOT NULL DEFAULT '',\n  avcb_number TEXT NOT NULL DEFAULT '',\n  dae_number TEXT NOT NULL DEFAULT '',\n  updated_at TEXT NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "fenix_action_attempts",
+   "tbl_name": "fenix_action_attempts",
+   "sql": "CREATE TABLE fenix_action_attempts (\n  id TEXT PRIMARY KEY,\n  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  building_id TEXT NOT NULL,\n  process_id TEXT NOT NULL,\n  action TEXT NOT NULL,\n  fingerprint TEXT NOT NULL,\n  status TEXT NOT NULL CHECK(status IN ('submitting', 'verification_pending', 'confirmed', 'rejected')),\n  baseline_request_ids_json TEXT NOT NULL DEFAULT '[]',\n  project_id INTEGER,\n  request_type_id INTEGER,\n  result_json TEXT NOT NULL DEFAULT '{}',\n  last_error TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "fenix_connection_buildings",
+   "tbl_name": "fenix_connection_buildings",
+   "sql": "CREATE TABLE fenix_connection_buildings (\n  connection_id TEXT NOT NULL REFERENCES fenix_connections(id) ON DELETE CASCADE,\n  remote_building_id TEXT NOT NULL,\n  reference TEXT NOT NULL DEFAULT 'Edificação',\n  municipality TEXT NOT NULL DEFAULT '',\n  selected INTEGER NOT NULL DEFAULT 0,\n  updated_at TEXT NOT NULL,\n  PRIMARY KEY(connection_id, remote_building_id)\n)"
+  },
+  {
+   "type": "table",
+   "name": "fenix_connections",
+   "tbl_name": "fenix_connections",
+   "sql": "CREATE TABLE fenix_connections (\n  id TEXT PRIMARY KEY,\n  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  data_user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,\n  fenix_user_id TEXT NOT NULL,\n  label TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'active',\n  paused INTEGER NOT NULL DEFAULT 0,\n  webhook_enabled INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  UNIQUE(owner_user_id, fenix_user_id)\n)"
+  },
+  {
+   "type": "table",
+   "name": "fenix_request_slots",
+   "tbl_name": "fenix_request_slots",
+   "sql": "CREATE TABLE fenix_request_slots (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  requested_at INTEGER NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "history_refresh_state",
+   "tbl_name": "history_refresh_state",
+   "sql": "CREATE TABLE history_refresh_state (\n  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,\n  status TEXT NOT NULL DEFAULT 'idle',\n  started_at TEXT,\n  completed_at TEXT,\n  total_count INTEGER NOT NULL DEFAULT 0,\n  processed_count INTEGER NOT NULL DEFAULT 0,\n  failed_count INTEGER NOT NULL DEFAULT 0,\n  message TEXT NOT NULL DEFAULT ''\n)"
+  },
+  {
+   "type": "table",
+   "name": "notifications",
+   "tbl_name": "notifications",
+   "sql": "CREATE TABLE notifications (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  building_id TEXT,\n  process_id TEXT,\n  title TEXT NOT NULL,\n  message TEXT NOT NULL,\n  dedupe_key TEXT NOT NULL DEFAULT '',\n  created_at TEXT NOT NULL,\n  read_at TEXT\n)"
+  },
+  {
+   "type": "table",
+   "name": "odoo_project_links",
+   "tbl_name": "odoo_project_links",
+   "sql": "CREATE TABLE odoo_project_links (\n  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  building_id TEXT NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,\n  odoo_project_id INTEGER NOT NULL CHECK(odoo_project_id > 0),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  PRIMARY KEY(owner_user_id, building_id)\n)"
+  },
+  {
+   "type": "table",
+   "name": "process_histories",
+   "tbl_name": "process_histories",
+   "sql": "CREATE TABLE process_histories (\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  process_id TEXT NOT NULL,\n  timeline_json TEXT NOT NULL DEFAULT '[]',\n  latest_activity_at TEXT,\n  analysis_entered_at TEXT,\n  notification_entered_at TEXT,\n  notification_count INTEGER NOT NULL DEFAULT 0,\n  project_kind TEXT,\n  history_available INTEGER NOT NULL DEFAULT 0,\n  refresh_status TEXT NOT NULL DEFAULT 'pending',\n  refreshed_at TEXT,\n  error TEXT,\n  PRIMARY KEY (user_id, process_id)\n)"
+  },
+  {
+   "type": "table",
+   "name": "processes",
+   "tbl_name": "processes",
+   "sql": "CREATE TABLE processes (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  source_connection_id TEXT,\n  remote_id TEXT,\n  building_id TEXT NOT NULL,\n  protocol TEXT NOT NULL DEFAULT '',\n  type TEXT NOT NULL DEFAULT 'Projeto técnico',\n  status TEXT NOT NULL DEFAULT 'Em análise',\n  stage TEXT NOT NULL DEFAULT '',\n  notified_by TEXT NOT NULL DEFAULT '',\n  updated_at TEXT NOT NULL,\n  payload TEXT NOT NULL DEFAULT '{}'\n)"
+  },
+  {
+   "type": "table",
+   "name": "push_deliveries",
+   "tbl_name": "push_deliveries",
+   "sql": "CREATE TABLE push_deliveries (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,\n  endpoint_hash TEXT NOT NULL REFERENCES push_subscriptions(endpoint_hash) ON DELETE CASCADE,\n  status TEXT NOT NULL DEFAULT 'pending',\n  attempts INTEGER NOT NULL DEFAULT 0,\n  next_attempt_at TEXT NOT NULL,\n  created_at TEXT NOT NULL,\n  delivered_at TEXT,\n  last_error TEXT NOT NULL DEFAULT '',\n  UNIQUE(notification_id, endpoint_hash)\n)"
+  },
+  {
+   "type": "table",
+   "name": "push_subscriptions",
+   "tbl_name": "push_subscriptions",
+   "sql": "CREATE TABLE push_subscriptions (\n  endpoint_hash TEXT PRIMARY KEY,\n  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  subscription_ciphertext TEXT NOT NULL,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "renewal_dispositions",
+   "tbl_name": "renewal_dispositions",
+   "sql": "CREATE TABLE renewal_dispositions (\n  process_id TEXT PRIMARY KEY,\n  disposition TEXT NOT NULL CHECK(disposition IN ('archived', 'lost')),\n  updated_at TEXT NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "sessions",
+   "tbl_name": "sessions",
+   "sql": "CREATE TABLE sessions (\n  token_hash TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  created_at TEXT NOT NULL,\n  expires_at TEXT NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "settings",
+   "tbl_name": "settings",
+   "sql": "CREATE TABLE settings (\n  key TEXT PRIMARY KEY,\n  value_ciphertext TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "sync_runs",
+   "tbl_name": "sync_runs",
+   "sql": "CREATE TABLE sync_runs (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  started_at TEXT NOT NULL,\n  completed_at TEXT,\n  status TEXT NOT NULL,\n  message TEXT NOT NULL DEFAULT ''\n)"
+  },
+  {
+   "type": "table",
+   "name": "user_preferences",
+   "tbl_name": "user_preferences",
+   "sql": "CREATE TABLE user_preferences (\n  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,\n  sync_interval_minutes INTEGER NOT NULL DEFAULT 30,\n  ai_data_access INTEGER NOT NULL DEFAULT 1,\n  ai_include_documents INTEGER NOT NULL DEFAULT 1,\n  ai_max_processes INTEGER NOT NULL DEFAULT 1000,\n  ai_custom_prompt TEXT NOT NULL DEFAULT ''\n, ai_response_prompt TEXT NOT NULL DEFAULT 'Explique os processos de incêndio em português simples, priorize pendências e próximos passos práticos e seja conciso.')"
+  },
+  {
+   "type": "table",
+   "name": "users",
+   "tbl_name": "users",
+   "sql": "CREATE TABLE users (\n  id TEXT PRIMARY KEY,\n  fenix_user_id TEXT,\n  name TEXT NOT NULL,\n  email TEXT,\n  session_ciphertext TEXT,\n  demo INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL,\n  last_sync TEXT\n, last_fenix_auth_error TEXT, fenix_session_expired INTEGER NOT NULL DEFAULT 0)"
+  },
+  {
+   "type": "table",
+   "name": "webhook_deliveries",
+   "tbl_name": "webhook_deliveries",
+   "sql": "CREATE TABLE webhook_deliveries (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  event_id TEXT NOT NULL,\n  event TEXT NOT NULL,\n  title TEXT NOT NULL DEFAULT '',\n  message TEXT NOT NULL DEFAULT '',\n  building_name TEXT NOT NULL DEFAULT '',\n  process_id TEXT NOT NULL DEFAULT '',\n  protocol TEXT NOT NULL DEFAULT '',\n  documents_json TEXT NOT NULL DEFAULT '[]',\n  payload_ciphertext TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'sending',\n  attempts INTEGER NOT NULL DEFAULT 0,\n  last_http_status INTEGER,\n  last_error TEXT NOT NULL DEFAULT '',\n  created_at TEXT NOT NULL,\n  last_attempt_at TEXT,\n  delivered_at TEXT\n, source_connection_id TEXT)"
+  },
+  {
+   "type": "table",
+   "name": "webhook_delivery_attempts",
+   "tbl_name": "webhook_delivery_attempts",
+   "sql": "CREATE TABLE webhook_delivery_attempts (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  delivery_id INTEGER NOT NULL REFERENCES webhook_deliveries(id) ON DELETE CASCADE,\n  source TEXT NOT NULL,\n  status TEXT NOT NULL,\n  http_status INTEGER,\n  error TEXT NOT NULL DEFAULT '',\n  attempted_at TEXT NOT NULL\n)"
+  }
+ ],
+ "autoindexes": [
+  {
+   "name": "sqlite_autoindex_ai_chat_messages_1",
+   "tbl_name": "ai_chat_messages"
+  },
+  {
+   "name": "sqlite_autoindex_ai_chat_sessions_1",
+   "tbl_name": "ai_chat_sessions"
+  },
+  {
+   "name": "sqlite_autoindex_building_document_upload_operations_1",
+   "tbl_name": "building_document_upload_operations"
+  },
+  {
+   "name": "sqlite_autoindex_building_documents_1",
+   "tbl_name": "building_documents"
+  },
+  {
+   "name": "sqlite_autoindex_buildings_1",
+   "tbl_name": "buildings"
+  },
+  {
+   "name": "sqlite_autoindex_fenix_account_requests_1",
+   "tbl_name": "fenix_account_requests"
+  },
+  {
+   "name": "sqlite_autoindex_fenix_action_attempts_1",
+   "tbl_name": "fenix_action_attempts"
+  },
+  {
+   "name": "sqlite_autoindex_fenix_connection_buildings_1",
+   "tbl_name": "fenix_connection_buildings"
+  },
+  {
+   "name": "sqlite_autoindex_fenix_connections_1",
+   "tbl_name": "fenix_connections"
+  },
+  {
+   "name": "sqlite_autoindex_fenix_connections_2",
+   "tbl_name": "fenix_connections"
+  },
+  {
+   "name": "sqlite_autoindex_fenix_connections_3",
+   "tbl_name": "fenix_connections"
+  },
+  {
+   "name": "sqlite_autoindex_history_refresh_state_1",
+   "tbl_name": "history_refresh_state"
+  },
+  {
+   "name": "sqlite_autoindex_odoo_project_links_1",
+   "tbl_name": "odoo_project_links"
+  },
+  {
+   "name": "sqlite_autoindex_process_histories_1",
+   "tbl_name": "process_histories"
+  },
+  {
+   "name": "sqlite_autoindex_processes_1",
+   "tbl_name": "processes"
+  },
+  {
+   "name": "sqlite_autoindex_push_deliveries_1",
+   "tbl_name": "push_deliveries"
+  },
+  {
+   "name": "sqlite_autoindex_push_subscriptions_1",
+   "tbl_name": "push_subscriptions"
+  },
+  {
+   "name": "sqlite_autoindex_renewal_dispositions_1",
+   "tbl_name": "renewal_dispositions"
+  },
+  {
+   "name": "sqlite_autoindex_sessions_1",
+   "tbl_name": "sessions"
+  },
+  {
+   "name": "sqlite_autoindex_settings_1",
+   "tbl_name": "settings"
+  },
+  {
+   "name": "sqlite_autoindex_user_preferences_1",
+   "tbl_name": "user_preferences"
+  },
+  {
+   "name": "sqlite_autoindex_users_1",
+   "tbl_name": "users"
+  }
+ ],
+ "tables": {
+  "ai_chat_messages": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "session_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "role",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "content",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "reasoning_summary",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "sources_json",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'[]'",
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "ai_chat_sessions": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "building_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "title",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'Nova conversa'",
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "building_document_upload_operations": [
+   {
+    "cid": 0,
+    "name": "owner_user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "building_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "idempotency_key",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 2
+   },
+   {
+    "cid": 3,
+    "name": "request_fingerprint",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "building_documents": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "owner_user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "building_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "target_process_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "name",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "category_key",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "mimetype",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "size_bytes",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 8,
+    "name": "sha256",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 9,
+    "name": "content_ciphertext",
+    "type": "BLOB",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 10,
+    "name": "send_status",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'awaiting_contract'",
+    "pk": 0
+   },
+   {
+    "cid": 11,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 12,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "buildings": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "source_connection_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "remote_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "reference",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "municipality",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "address",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "area",
+    "type": "REAL",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 8,
+    "name": "floors",
+    "type": "INTEGER",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 9,
+    "name": "height",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 10,
+    "name": "payload",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'{}'",
+    "pk": 0
+   },
+   {
+    "cid": 11,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "fenix_account_requests": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "source_connection_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "process_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "remote_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "remote_building_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "building_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "building_reference",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 8,
+    "name": "municipality",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 9,
+    "name": "protocol",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 10,
+    "name": "request_number",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 11,
+    "name": "protocol_number",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 12,
+    "name": "service_type",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'Solicitação'",
+    "pk": 0
+   },
+   {
+    "cid": 13,
+    "name": "status",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 14,
+    "name": "renewal",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 15,
+    "name": "event",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 16,
+    "name": "protocol_date",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 17,
+    "name": "notification_number",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 18,
+    "name": "acp_protocol",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 19,
+    "name": "avcb_number",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 20,
+    "name": "dae_number",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 21,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "fenix_action_attempts": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "owner_user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "building_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "process_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "action",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "fingerprint",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "status",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "baseline_request_ids_json",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'[]'",
+    "pk": 0
+   },
+   {
+    "cid": 8,
+    "name": "project_id",
+    "type": "INTEGER",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 9,
+    "name": "request_type_id",
+    "type": "INTEGER",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 10,
+    "name": "result_json",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'{}'",
+    "pk": 0
+   },
+   {
+    "cid": 11,
+    "name": "last_error",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 12,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 13,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "fenix_connection_buildings": [
+   {
+    "cid": 0,
+    "name": "connection_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "remote_building_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 2
+   },
+   {
+    "cid": 2,
+    "name": "reference",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'Edificação'",
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "municipality",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "selected",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "fenix_connections": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "owner_user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "data_user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "fenix_user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "label",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "status",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'active'",
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "paused",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "webhook_enabled",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   },
+   {
+    "cid": 8,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 9,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "fenix_request_slots": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "INTEGER",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "requested_at",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "history_refresh_state": [
+   {
+    "cid": 0,
+    "name": "user_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "status",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'idle'",
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "started_at",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "completed_at",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "total_count",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "processed_count",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "failed_count",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "message",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   }
+  ],
+  "notifications": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "INTEGER",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "building_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "process_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "title",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "message",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "dedupe_key",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 8,
+    "name": "read_at",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "odoo_project_links": [
+   {
+    "cid": 0,
+    "name": "owner_user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "building_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 2
+   },
+   {
+    "cid": 2,
+    "name": "odoo_project_id",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "process_histories": [
+   {
+    "cid": 0,
+    "name": "user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "process_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 2
+   },
+   {
+    "cid": 2,
+    "name": "timeline_json",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'[]'",
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "latest_activity_at",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "analysis_entered_at",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "notification_entered_at",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "notification_count",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "project_kind",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 8,
+    "name": "history_available",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   },
+   {
+    "cid": 9,
+    "name": "refresh_status",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'pending'",
+    "pk": 0
+   },
+   {
+    "cid": 10,
+    "name": "refreshed_at",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 11,
+    "name": "error",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "processes": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "source_connection_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "remote_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "building_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "protocol",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "type",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'Projeto técnico'",
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "status",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'Em análise'",
+    "pk": 0
+   },
+   {
+    "cid": 8,
+    "name": "stage",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 9,
+    "name": "notified_by",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 10,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 11,
+    "name": "payload",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'{}'",
+    "pk": 0
+   }
+  ],
+  "push_deliveries": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "INTEGER",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "owner_user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "notification_id",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "endpoint_hash",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "status",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'pending'",
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "attempts",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "next_attempt_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 8,
+    "name": "delivered_at",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 9,
+    "name": "last_error",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   }
+  ],
+  "push_subscriptions": [
+   {
+    "cid": 0,
+    "name": "endpoint_hash",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "owner_user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "subscription_ciphertext",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "renewal_dispositions": [
+   {
+    "cid": 0,
+    "name": "process_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "disposition",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "sessions": [
+   {
+    "cid": 0,
+    "name": "token_hash",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "expires_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "settings": [
+   {
+    "cid": 0,
+    "name": "key",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "value_ciphertext",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "updated_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "sync_runs": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "INTEGER",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "started_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "completed_at",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "status",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "message",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   }
+  ],
+  "user_preferences": [
+   {
+    "cid": 0,
+    "name": "user_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "sync_interval_minutes",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "30",
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "ai_data_access",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "1",
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "ai_include_documents",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "1",
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "ai_max_processes",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "1000",
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "ai_custom_prompt",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "ai_response_prompt",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'Explique os processos de incêndio em português simples, priorize pendências e próximos passos práticos e seja conciso.'",
+    "pk": 0
+   }
+  ],
+  "users": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "fenix_user_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "name",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "email",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "session_ciphertext",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "demo",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "last_sync",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 8,
+    "name": "last_fenix_auth_error",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 9,
+    "name": "fenix_session_expired",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   }
+  ],
+  "webhook_deliveries": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "INTEGER",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "user_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "event_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "event",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "title",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "message",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "building_name",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 7,
+    "name": "process_id",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 8,
+    "name": "protocol",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 9,
+    "name": "documents_json",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'[]'",
+    "pk": 0
+   },
+   {
+    "cid": 10,
+    "name": "payload_ciphertext",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 11,
+    "name": "status",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "'sending'",
+    "pk": 0
+   },
+   {
+    "cid": 12,
+    "name": "attempts",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": "0",
+    "pk": 0
+   },
+   {
+    "cid": 13,
+    "name": "last_http_status",
+    "type": "INTEGER",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 14,
+    "name": "last_error",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 15,
+    "name": "created_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 16,
+    "name": "last_attempt_at",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 17,
+    "name": "delivered_at",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 18,
+    "name": "source_connection_id",
+    "type": "TEXT",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ],
+  "webhook_delivery_attempts": [
+   {
+    "cid": 0,
+    "name": "id",
+    "type": "INTEGER",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 1
+   },
+   {
+    "cid": 1,
+    "name": "delivery_id",
+    "type": "INTEGER",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 2,
+    "name": "source",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 3,
+    "name": "status",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 4,
+    "name": "http_status",
+    "type": "INTEGER",
+    "notnull": 0,
+    "dflt_value": null,
+    "pk": 0
+   },
+   {
+    "cid": 5,
+    "name": "error",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": "''",
+    "pk": 0
+   },
+   {
+    "cid": 6,
+    "name": "attempted_at",
+    "type": "TEXT",
+    "notnull": 1,
+    "dflt_value": null,
+    "pk": 0
+   }
+  ]
+ }
+}
