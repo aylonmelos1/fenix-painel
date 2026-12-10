@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   canManuallyRetryCertificateExpiryDelivery,
-  CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS,
+  CERTIFICATE_EXPIRY_MAX_AUTOMATIC_ATTEMPTS,
   certificateExpiryIdempotencyKey,
   certificateExpiryRetryDelayMs,
   shouldRetryCertificateExpiryDelivery
@@ -419,7 +419,9 @@ export async function deliverWebhookLogged(
   try {
     const isExpiryDigest = isCertificateExpiryDigestPayload(payload);
     const maxAttemptsPerCall = isExpiryDigest && source === 'automatic' ? 2 : 1;
-    const maxAttemptsTotal = isExpiryDigest ? CERTIFICATE_EXPIRY_MAX_DELIVERY_ATTEMPTS : Number.MAX_SAFE_INTEGER;
+    const maxAttemptsTotal = isExpiryDigest && source === 'automatic'
+      ? CERTIFICATE_EXPIRY_MAX_AUTOMATIC_ATTEMPTS
+      : Number.MAX_SAFE_INTEGER;
     for (let callAttempt = 0; callAttempt < maxAttemptsPerCall; callAttempt += 1) {
       const attemptAt = new Date().toISOString();
       const previous = db.prepare('SELECT status,attempts,last_attempt_at FROM webhook_deliveries WHERE id=? AND user_id=?')
