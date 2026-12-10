@@ -6,12 +6,14 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   canManuallyRetryCertificateExpiryDelivery,
+  certificateExpiryDeliveryLogSummary,
   CERTIFICATE_EXPIRY_MAX_AUTOMATIC_ATTEMPTS,
   certificateExpiryIdempotencyKey,
   certificateExpiryRetryDelayMs,
   shouldRetryCertificateExpiryDelivery
 } from './certificate-expiry.js';
 import { db, getSetting, seal, unseal } from './store.js';
+import { sanitizeWebhookFailure } from './webhook-failure.js';
 
 const WEBHOOK_SETTING = 'notifications_webhook_url';
 const TIMEOUT_MS = 15_000;
@@ -331,17 +333,7 @@ function webhookDocumentSummary(payload: WebhookPayload) {
 }
 
 function webhookPayloadSummary(payload: WebhookPayload) {
-  if (isCertificateExpiryDigestPayload(payload)) {
-    return {
-      eventId: payload.eventId,
-      event: payload.event,
-      title: payload.title,
-      message: payload.message,
-      buildingName: payload.account.label,
-      processId: '',
-      protocol: String(payload.certificates.length) + ' certificado(s)'
-    };
-  }
+  if (isCertificateExpiryDigestPayload(payload)) return certificateExpiryDeliveryLogSummary(payload);
   return {
     eventId: payload.changes.eventId,
     event: payload.changes.event,
@@ -371,32 +363,6 @@ export function createWebhookDeliveryRecord(
   db.prepare(`DELETE FROM webhook_deliveries WHERE user_id=? AND id NOT IN
     (SELECT id FROM webhook_deliveries WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 500)`).run(userId, userId);
   return deliveryId;
-}
-
-type WebhookFailure = {
-  httpStatus: number | null;
-  errorCode: string | null;
-  safeError: string;
-};
-
-function webhookFailure(error: unknown): WebhookFailure {
-  const message = error instanceof Error ? error.message : '';
-  const statusPrefix = 'Webhook retornou HTTP ';
-  const statusCode = message.startsWith(statusPrefix) && message.endsWith('.')
-    ? message.slice(statusPrefix.length, -1)
-    : '';
-  if (statusCode && Number.isInteger(Number(statusCode)) && String(Number(statusCode)) === statusCode) {
-    const httpStatus = Number(statusCode);
-    return { httpStatus, errorCode: null, safeError: `Webhook retornou HTTP ${httpStatus}.` };
-  }
-  const errorCode = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
-    ? error.code
-    : null;
-  const retryableCodes = ['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'];
-  if (errorCode && retryableCodes.includes(errorCode)) {
-    return { httpStatus: null, errorCode, safeError: `Falha de rede no webhook (${errorCode}).` };
-  }
-  return { httpStatus: null, errorCode: null, safeError: 'Falha de entrega do webhook.' };
 }
 
 const activeWebhookDeliveries = new Set<string>();
@@ -455,7 +421,7 @@ export async function deliverWebhookLogged(
           .run(deliveryId, source, attemptAt);
         return { id: deliveryId, delivered: true, error: null as string | null };
       } catch (error) {
-        const failure = webhookFailure(error);
+        const failure = sanitizeWebhookFailure(error);
         const retryNow = isExpiryDigest &&
           source === 'automatic' &&
           callAttempt + 1 < maxAttemptsPerCall &&
