@@ -3556,6 +3556,82 @@ function OdooIntegrationSettings() {
   </section>;
 }
 
+type CertificateExpirySettingsDraft = {
+  days: number[];
+  time: string;
+  timeZone: string;
+  includePrimary: boolean;
+};
+
+function CertificateExpirySettings({ demo }: { demo: boolean }) {
+  const [settings, setSettings] = useState<CertificateExpirySettingsDraft>({
+    days: [30], time: '08:00', timeZone: 'America/Bahia', includePrimary: false
+  });
+  const [dayInput, setDayInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    void api<{ settings: CertificateExpirySettingsDraft }>('/api/settings/certificate-expiry')
+      .then(({ settings: loaded }) => setSettings(loaded))
+      .catch((cause) => setError(cause instanceof Error ? cause.message : 'Não foi possível carregar os avisos de validade.'));
+  }, []);
+
+  function addDay() {
+    const day = Number(dayInput);
+    if (!Number.isSafeInteger(day) || day <= 0) {
+      setError('Informe um número inteiro positivo de dias.');
+      return;
+    }
+    if (settings.days.includes(day)) {
+      setError('Esse prazo já está na lista.');
+      return;
+    }
+    setSettings((current) => ({ ...current, days: [...current.days, day].sort((left, right) => left - right) }));
+    setDayInput('');
+    setError('');
+    setMessage('');
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const result = await api<{ settings: CertificateExpirySettingsDraft }>('/api/settings/certificate-expiry', {
+        method: 'PUT',
+        body: JSON.stringify({ settings })
+      });
+      setSettings(result.settings);
+      setMessage('Avisos de validade salvos.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível salvar os avisos de validade.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="settings-card">
+    <div className="settings-card-heading"><span className="settings-card-icon"><CalendarClock size={19} /></span><div><h2>Avisos de validade AVCB/CLCB</h2><p>Envie um resumo diário antes do vencimento dos certificados.</p></div></div>
+    <form className="settings-form webhook-form" onSubmit={(event) => void save(event)}>
+      <label>Dias de antecedência<input type="number" min="1" step="1" value={dayInput} disabled={demo || busy} onChange={(event) => setDayInput(event.target.value)} /></label>
+      <div className="settings-actions">
+        <button type="button" className="button button-outline" disabled={demo || busy || !dayInput} onClick={addDay}><Plus size={15} /> Adicionar prazo</button>
+        {settings.days.map((day) => <span key={day}>{day} dias <button type="button" className="button button-outline" disabled={demo || busy} onClick={() => setSettings((current) => ({ ...current, days: current.days.filter((value) => value !== day) }))}>Remover</button></span>)}
+      </div>
+      <label>Horário local<input type="time" required value={settings.time} disabled={demo || busy} onChange={(event) => setSettings((current) => ({ ...current, time: event.target.value }))} /></label>
+      <label>Fuso horário IANA<input type="text" required maxLength={100} value={settings.timeZone} disabled={demo || busy} onChange={(event) => setSettings((current) => ({ ...current, timeZone: event.target.value.trim() }))} /></label>
+      <label><input type="checkbox" checked={settings.includePrimary} disabled={demo || busy} onChange={(event) => setSettings((current) => ({ ...current, includePrimary: event.target.checked }))} /> Incluir a conta principal</label>
+      <small className="field-hint">A conta principal começa desativada e só recebe avisos após ativar esta opção. Contas conectadas seguem o opt-in de webhook de cada conta. O resumo usa apenas a validade oficial informada pelo Fênix; datas ausentes ou inválidas são ignoradas.</small>
+      <small className="field-hint">Se uma entrega falhar, ela aparece no log de webhook. Reenvie manualmente por lá; o painel não repete o mesmo aviso em cada ciclo.</small>
+      <div className="settings-actions"><button type="submit" className="button button-teal" disabled={demo || busy}>{busy ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />} Salvar avisos</button></div>
+      {message && <div className="settings-message">{message}</div>}{error && <div className="settings-message error">{error}</div>}
+    </form>
+  </section>;
+}
+
 function WebhookIntegration() {
   const [configured, setConfigured] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -3952,7 +4028,7 @@ const SETTINGS_SECTIONS = [
   { id: 'perfil', title: 'Perfil', summary: 'Dados e contas Fênix', description: 'Consulte o perfil do solicitante e gerencie as contas Fênix vinculadas ao painel.', icon: User },
   { id: 'preferencias', title: 'Preferências', summary: 'Painel, filtros e prazos', description: 'Ajuste a atualização dos dados, o contexto de consulta e as listas do painel.', icon: Settings },
   { id: 'assistente', title: 'Assistente de IA', summary: 'Chave e privacidade', description: 'Configure o acesso à IA e revise como os dados são usados nas respostas.', icon: Sparkles },
-  { id: 'integracoes', title: 'Integrações', summary: 'Odoo e webhook', description: 'Gerencie as conexões com o Odoo, o webhook e consulte os registros de entrega.', icon: Cloud }
+  { id: 'integracoes', title: 'Integrações', summary: 'Odoo, webhook e validade', description: 'Gerencie as conexões com o Odoo, o webhook e os avisos de validade.', icon: Cloud }
 ] as const;
 
 const SETTINGS_ANCHORS = {
@@ -3974,6 +4050,7 @@ const SETTINGS_ANCHORS = {
   integracoes: [
     { id: 'settings-integration-odoo', label: 'Integração Odoo' },
     { id: 'settings-integration-webhook', label: 'Webhook' },
+    { id: 'settings-integration-certificate-expiry', label: 'Validade AVCB/CLCB' },
     { id: 'settings-integration-webhook-log', label: 'Log de entregas' }
   ]
 } as const;
@@ -4147,6 +4224,7 @@ function SettingsPage() {
       <section className="settings-tab-panel" aria-labelledby="settings-section-title" hidden={activeSection !== 'integracoes'}>
         <div className="settings-anchor-target" id="settings-integration-odoo" data-settings-anchor="Integração Odoo"><OdooIntegrationSettings /></div>
         <div className="settings-anchor-target" id="settings-integration-webhook" data-settings-anchor="Webhook"><WebhookIntegration /></div>
+        <div className="settings-anchor-target" id="settings-integration-certificate-expiry" data-settings-anchor="Validade AVCB/CLCB"><CertificateExpirySettings demo={user.demo} /></div>
         <div className="settings-anchor-target" id="settings-integration-webhook-log" data-settings-anchor="Log de entregas"><WebhookLogContent demo={user.demo} /></div>
       </section>
     </div>

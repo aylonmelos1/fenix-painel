@@ -12,10 +12,11 @@ import { addProcessDocumentsToWebhook, computeFenixProcessActions, downloadFenix
 import { acquireDraftSubmissionLock, deleteProjectDraft, getFenixDomains, getProjectDraft, isProjectEditDraft, listProjectDrafts, lookupCnpjAndIt14, runDraftAiAssistant, streamDraftAiAssistant, simulateProjectDraft, updateDraftSimulation, updateDraftSubmission, upsertProjectDraft, type ProjectDraftInput, type ProjectDraftMetadata, type DraftAiAssistantRequest } from './project-drafts.js';
 import { buildFenixTechnicalProjectUpdatePayload, isFenixRequestModifiedError, resolveFenixRequestEditAction, submitFenixTechnicalProjectUpdate, verifyFenixTechnicalProjectUpdate } from './fenix-project-edit.js';
 import { resolveFenixBuildingRemoteId, resolveFenixTechnicalProjectRemoteId } from './fenix-project-edit.js';
-import { buildWebhookTestPayload, deliverWebhookLogged, getWebhookDeliveryLog, resendWebhookDelivery, validateWebhookUrl, WEBHOOK_SETTING } from './webhook.js';
+import { buildWebhookTestPayload, createWebhookDeliveryRecord, deliverWebhookLogged, getWebhookDeliveryLog, getWebhookDeliveryPayload, resendWebhookDelivery, validateWebhookUrl, WEBHOOK_SETTING } from './webhook.js';
 import { dispatchPendingPushDeliveries, getWebPushConfig, normalizePushSubscription, removePushSubscription, savePushSubscription } from './push.js';
 import { attachOdooDocument, createOdooActivity, createOdooInternalNote, findOdooProjectSuggestions, getOdooActivityAssignees, getOdooProject, getOdooProjectAttachment, getOdooProjectAttachmentPreviews, getOdooProjectStages, getOdooSettingsStatus, isOdooConfigured, odooProjectExists, OdooApiError, prepareOdooConfiguration, saveOdooConfiguration, searchOdooMentionPeople, setOdooProjectStage, updateOdooActivity, verifyOdooConfiguration, type OdooUploadFile } from './odoo.js';
 import { resolveLatestFenixSituation } from './odoo-document-note.js';
+import { CERTIFICATE_EXPIRY_SETTINGS_KEY, certificateExpirySettingsFromStored, dispatchDueCertificateExpiryDigests, parseCertificateExpirySettings } from './certificate-expiry.js';
 import { FENIX_UPLOAD_BLOCKED_MESSAGE, FENIX_UPLOAD_CONTEXTS, buildFenixUploadPlan, isFenixUploadSendEnabled } from './fenix-uploads.js';
 import { FENIX_EDIFICACAO_FILTER_KEYS, FENIX_PROJETO_TECNICO_FILTER_KEYS, FENIX_SOLICITACAO_FILTER_KEYS, filterLocalRequestsByFenixFilters } from './fenix-eligibility.js';
 
@@ -4592,6 +4593,19 @@ app.delete('/api/settings/ai', (_req, res) => {
 app.get('/api/settings/webhook', requireSession, (_req, res) => {
   res.json({ configured: Boolean(getSetting(WEBHOOK_SETTING)) });
 });
+app.get('/api/settings/certificate-expiry', requireSession, (_req, res) => {
+  res.json({ settings: certificateExpirySettingsFromStored(getSetting(CERTIFICATE_EXPIRY_SETTINGS_KEY)) });
+});
+app.put('/api/settings/certificate-expiry', requireSession, (req, res) => {
+  if (res.locals.user.demo) return res.status(403).json({ error: 'Os avisos de validade só podem ser configurados na conta da empresa.' });
+  try {
+    const settings = parseCertificateExpirySettings(req.body?.settings);
+    setSetting(CERTIFICATE_EXPIRY_SETTINGS_KEY, JSON.stringify(settings));
+    return res.json({ settings });
+  } catch (error) {
+    return res.status(400).json({ error: error instanceof Error ? error.message : 'Configuração de validade inválida.' });
+  }
+});
 app.get('/api/settings/renewals', requireSession, (_req, res) => {
   const months = Number(getSetting('renewal_window_months') || 2);
   const overdueDays = Number(getSetting('renewal_overdue_limit_days') ?? 60);
@@ -4965,8 +4979,30 @@ async function runDueSyncs() {
     }
   }
 }
+async function runDueCertificateExpiryDigests() {
+  const owners = db.prepare('SELECT id FROM users WHERE demo=0').all() as Array<{ id: string }>;
+  for (const { id } of owners) {
+    const webhookUrl = getSetting(WEBHOOK_SETTING);
+    if (!webhookUrl) continue;
+    const settings = certificateExpirySettingsFromStored(getSetting(CERTIFICATE_EXPIRY_SETTINGS_KEY));
+    try {
+      await dispatchDueCertificateExpiryDigests(db, id, settings, webhookUrl, isProduction, new Date(), {
+        createDeliveryRecord: (ownerUserId, payload, sourceConnectionId) =>
+          createWebhookDeliveryRecord(ownerUserId, payload, sourceConnectionId),
+        getDeliveryPayload: (ownerUserId, deliveryId) => getWebhookDeliveryPayload(ownerUserId, deliveryId),
+        deliver: (ownerUserId, url, payload, production, deliveryId, sourceConnectionId) =>
+          deliverWebhookLogged(ownerUserId, url, payload, production, 'automatic', deliveryId, sourceConnectionId)
+      });
+    } catch {
+      logger.warn('Falha ao preparar o digest diário de validade de certificados.');
+    }
+  }
+}
+
 const startupSyncTimer = setTimeout(() => void runDueSyncs(), 10_000);
 const syncTimer = setInterval(() => void runDueSyncs(), 60_000);
+const startupCertificateExpiryTimer = setTimeout(() => void runDueCertificateExpiryDigests(), 15_000);
+const certificateExpiryTimer = setInterval(() => void runDueCertificateExpiryDigests(), 60_000);
 const pushDeliveryTimer = setInterval(() => {
   void dispatchPendingPushDeliveries().catch(() => logger.warn('Falha ao processar a fila de notificações em segundo plano.'));
 }, 10_000);
@@ -4974,7 +5010,9 @@ const pushDeliveryTimer = setInterval(() => {
 function shutdown() {
   clearInterval(syncTimer);
   clearInterval(pushDeliveryTimer);
+  clearInterval(certificateExpiryTimer);
   clearTimeout(startupSyncTimer);
+  clearTimeout(startupCertificateExpiryTimer);
   server.close(() => { db.close(); process.exit(0); });
 }
 process.on('SIGINT', shutdown);

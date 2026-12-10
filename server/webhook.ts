@@ -60,7 +60,7 @@ export async function validateWebhookUrl(value: string, production: boolean) {
   return url;
 }
 
-export type ProcessWebhookPayload = {
+export export type ProcessWebhookPayload = {
   sourceAccount?: { id: string; label: string };
   before: { building: Record<string, unknown>; process: Record<string, unknown> | null } | null;
   after: { building: Record<string, unknown>; process: Record<string, unknown> };
@@ -103,6 +103,32 @@ type WebhookTestPayload = {
     fields: Array<{ field: string; before: unknown; after: unknown }>;
   };
 };
+
+export type CertificateExpiryDigestPayload = {
+  type: 'certificate.expiry.digest';
+  eventId: string;
+  event: 'certificate.expiry.digest';
+  title: string;
+  message: string;
+  occurredAt: string;
+  localDate: string;
+  timeZone: string;
+  account: { label: string };
+  certificates: Array<{
+    certificateType: 'AVCB' | 'CLCB';
+    protocol: string;
+    validUntil: string;
+    daysRemaining: number;
+    thresholdDays: number;
+  }>;
+};
+
+export type WebhookPayload = ProcessWebhookPayload | WebhookTestPayload | CertificateExpiryDigestPayload;
+
+function isCertificateExpiryDigestPayload(value: unknown): value is CertificateExpiryDigestPayload {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) &&
+    (value as Record<string, unknown>).type === 'certificate.expiry.digest');
+}
 
 function readJsonObject(value: unknown): Record<string, unknown> {
   if (typeof value !== 'string' || !value) return {};
@@ -210,7 +236,7 @@ export function buildWebhookTestPayload(userId: string): WebhookTestPayload {
   };
 }
 
-export async function deliverWebhook(urlValue: string, payload: ProcessWebhookPayload, production: boolean) {
+export async function deliverWebhook(urlValue: string, payload: WebhookPayload, production: boolean) {
   const url = await validateWebhookUrl(urlValue, production);
   const target = await resolvePublicAddress(url.hostname);
   const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
@@ -260,43 +286,82 @@ export type WebhookDeliveryLogItem = {
   attemptHistory: Array<{ source: string; status: string; httpStatus: number | null; error: string; attemptedAt: string }>;
 };
 
-function webhookDocumentSummary(payload: ProcessWebhookPayload) {
+function webhookDocumentSummary(payload: WebhookPayload) {
+  if (isCertificateExpiryDigestPayload(payload)) return [];
   const processPayload = payload.after.process.payload;
   const docs = processPayload && typeof processPayload === 'object' && !Array.isArray(processPayload)
     ? (processPayload as Record<string, unknown>).documents : undefined;
-  return Array.isArray(docs) ? docs.map((doc: any) => ({
-    name: typeof doc === 'string' ? doc : String(doc?.name || doc?.nome || doc?.filename || 'Documento'),
-    type: typeof doc === 'string' ? 'Documento do processo' : String(doc?.type || doc?.tipo || 'Anexo'),
-    availability: String(doc?.availability || (doc?.contentBase64 ? 'included' : 'metadata_only')),
-    source: String(doc?.source || 'fenix')
-  })) : [];
+  if (!Array.isArray(docs)) return [];
+  return docs.map((entry) => {
+    if (typeof entry === 'string') return {
+      name: entry,
+      type: 'Documento do processo',
+      availability: 'metadata_only',
+      source: 'fenix'
+    };
+    const doc = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : {};
+    return {
+      name: String(doc.name || doc.nome || doc.filename || 'Documento'),
+      type: String(doc.type || doc.tipo || 'Anexo'),
+      availability: String(doc.availability || (doc.contentBase64 ? 'included' : 'metadata_only')),
+      source: String(doc.source || 'fenix')
+    };
+  });
+}
+
+function webhookPayloadSummary(payload: WebhookPayload) {
+  if (isCertificateExpiryDigestPayload(payload)) {
+    return {
+      eventId: payload.eventId,
+      event: payload.event,
+      title: payload.title,
+      message: payload.message,
+      buildingName: payload.account.label,
+      processId: '',
+      protocol: String(payload.certificates.length) + ' certificado(s)'
+    };
+  }
+  return {
+    eventId: payload.changes.eventId,
+    event: payload.changes.event,
+    title: payload.changes.title,
+    message: payload.changes.message,
+    buildingName: String(payload.after.building.reference || ''),
+    processId: String(payload.after.process.id || ''),
+    protocol: String(payload.after.process.protocol || '')
+  };
+}
+
+export function createWebhookDeliveryRecord(
+  userId: string,
+  payload: WebhookPayload,
+  sourceConnectionId: string | null = null
+): number {
+  const now = new Date().toISOString();
+  const summary = webhookPayloadSummary(payload);
+  const documents = webhookDocumentSummary(payload);
+  const result = db.prepare(`INSERT INTO webhook_deliveries
+    (user_id,source_connection_id,event_id,event,title,message,building_name,process_id,protocol,documents_json,payload_ciphertext,status,attempts,created_at,last_attempt_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,'sending',0,?,NULL)`).run(
+    userId, sourceConnectionId, summary.eventId, summary.event, summary.title, summary.message,
+    summary.buildingName, summary.processId, summary.protocol, JSON.stringify(documents), seal(JSON.stringify(payload)), now
+  );
+  const deliveryId = Number(result.lastInsertRowid);
+  db.prepare(`DELETE FROM webhook_deliveries WHERE user_id=? AND id NOT IN
+    (SELECT id FROM webhook_deliveries WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 500)`).run(userId, userId);
+  return deliveryId;
 }
 
 export async function deliverWebhookLogged(
   userId: string,
   url: string,
-  payload: ProcessWebhookPayload,
+  payload: WebhookPayload,
   production: boolean,
   source: 'automatic' | 'test' | 'manual' = 'automatic',
   existingDeliveryId?: number,
   sourceConnectionId: string | null = null
 ) {
-  const now = new Date().toISOString();
-  let deliveryId = existingDeliveryId;
-  if (deliveryId === undefined) {
-    const documents = webhookDocumentSummary(payload);
-    const result = db.prepare(`INSERT INTO webhook_deliveries
-      (user_id,source_connection_id,event_id,event,title,message,building_name,process_id,protocol,documents_json,payload_ciphertext,status,attempts,created_at,last_attempt_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,'sending',0,?,?)`).run(
-      userId, sourceConnectionId, payload.changes.eventId, payload.changes.event, payload.changes.title, payload.changes.message,
-      String(payload.after.building.reference || ''), String(payload.after.process.id || ''),
-      String(payload.after.process.protocol || ''), JSON.stringify(documents), seal(JSON.stringify(payload)), now, now
-    );
-    deliveryId = Number(result.lastInsertRowid);
-    db.prepare(`DELETE FROM webhook_deliveries WHERE user_id=? AND id NOT IN
-      (SELECT id FROM webhook_deliveries WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 500)`).run(userId, userId);
-  }
-
+  const deliveryId = existingDeliveryId ?? createWebhookDeliveryRecord(userId, payload, sourceConnectionId);
   const attemptAt = new Date().toISOString();
   db.prepare(`UPDATE webhook_deliveries SET status='sending',attempts=attempts+1,last_attempt_at=?,last_error='',last_http_status=NULL WHERE id=? AND user_id=?`)
     .run(attemptAt, deliveryId, userId);
@@ -318,6 +383,17 @@ export async function deliverWebhookLogged(
       .run(deliveryId, source, httpStatus, safeError, attemptAt);
     return { id: deliveryId, delivered: false, error: safeError };
   }
+}
+
+export function getWebhookDeliveryPayload(userId: string, deliveryId: number): WebhookPayload | undefined {
+  const row = db.prepare('SELECT payload_ciphertext FROM webhook_deliveries WHERE id=? AND user_id=?')
+    .get(deliveryId, userId) as { payload_ciphertext: string } | undefined;
+  if (!row) return undefined;
+  const payload: unknown = JSON.parse(unseal(row.payload_ciphertext));
+  if (isCertificateExpiryDigestPayload(payload)) return payload;
+  if (payload && typeof payload === 'object' && !Array.isArray(payload) &&
+    'after' in payload && 'changes' in payload) return payload as ProcessWebhookPayload | WebhookTestPayload;
+  throw new Error('Formato de webhook armazenado inválido.');
 }
 
 export function getWebhookDeliveryLog(userId: string, limit = 100): WebhookDeliveryLogItem[] {
@@ -343,11 +419,10 @@ export function getWebhookDeliveryLog(userId: string, limit = 100): WebhookDeliv
 }
 
 export async function resendWebhookDelivery(userId: string, deliveryId: number, production: boolean) {
-  const row = db.prepare('SELECT payload_ciphertext FROM webhook_deliveries WHERE id=? AND user_id=?').get(deliveryId, userId) as { payload_ciphertext: string } | undefined;
-  if (!row) throw new Error('Envio não encontrado no log da sua conta.');
+  const payload = getWebhookDeliveryPayload(userId, deliveryId);
+  if (!payload) throw new Error('Envio não encontrado no log da sua conta.');
   const url = getSetting(WEBHOOK_SETTING);
   if (!url) throw new Error('Configure o webhook antes de reenviar.');
-  const payload = JSON.parse(unseal(row.payload_ciphertext)) as ProcessWebhookPayload;
   return deliverWebhookLogged(userId, url, payload, production, 'manual', deliveryId);
 }
 

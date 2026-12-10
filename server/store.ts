@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { createCertificateExpirySchema } from './certificate-expiry.js';
 
 export const SESSION_TTL_MS = 48 * 60 * 60 * 1000;
 
@@ -374,6 +375,7 @@ CREATE TABLE IF NOT EXISTS fenix_connection_buildings (
 );
 CREATE INDEX IF NOT EXISTS fenix_connection_buildings_selected ON fenix_connection_buildings(connection_id, selected);
 `);
+createCertificateExpirySchema(db);
 
 for (const [table, column] of [
   ['buildings', 'source_connection_id'], ['buildings', 'remote_id'],
