@@ -2,7 +2,7 @@ import { resolve, join } from 'node:path';
 import { createLocalDataBackup } from '../server/local-data-backup.js';
 
 const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-const source = resolve(process.cwd(), 'data');
+const source = resolve(process.env.DATA_DIR || join(process.cwd(), 'data'));
 const destination = resolve(process.argv[2] || join(process.cwd(), '..', 'fenix-painel-backups', timestamp));
 
 try {
