@@ -266,14 +266,7 @@ export function registerCertificateExpiryTests(register: typeof test): void {
     database.close();
   });
 
-  register('D13 retry automático limitado, mesma chave idempotente e reenvio manual após o limite', () => {
-    const eventId = 'event-1';
-    const initialRequestKey = certificateExpiryIdempotencyKey(eventId);
-    const automaticRetryKey = certificateExpiryIdempotencyKey(eventId);
-    const manualResendKey = certificateExpiryIdempotencyKey(eventId);
-    assert.equal(initialRequestKey, 'fenix-certificate-expiry:event-1');
-    assert.equal(automaticRetryKey, initialRequestKey);
-    assert.equal(manualResendKey, initialRequestKey);
+  register('D13 entrega at-least-once com resposta perdida e receiver mock idempotente', () => {
     assert.equal(certificateExpiryRetryDelayMs(1), 250);
     assert.equal(certificateExpiryDeferredRetryDelayMs(1), 15 * 60_000);
     assert.equal(certificateExpiryDeferredRetryDelayMs(2), 30 * 60_000);
@@ -309,6 +302,39 @@ export function registerCertificateExpiryTests(register: typeof test): void {
     const sameWindow = prepareCertificateExpiryDigest(database, input, () => ++deliveries);
     const changedTimeZone = prepareCertificateExpiryDigest(database, { ...input, timeZone: 'America/Sao_Paulo' }, () => ++deliveries);
     assert.ok(first);
+    const requestPayload = first.payload;
+    const requestHeaders = (payload: typeof requestPayload) => ({
+      'Idempotency-Key': certificateExpiryIdempotencyKey(payload.eventId)
+    });
+    const initialHeaders = requestHeaders(requestPayload);
+    const automaticRetryHeaders = requestHeaders(requestPayload);
+    const manualResendHeaders = requestHeaders(requestPayload);
+    assert.deepEqual(automaticRetryHeaders, initialHeaders);
+    assert.deepEqual(manualResendHeaders, initialHeaders);
+    const receiverEvents = new Map<string, string>();
+    const receiverEffects: string[] = [];
+    const receive = (
+      payload: typeof requestPayload,
+      headers: { 'Idempotency-Key': string },
+      loseResponseAfterProcessing = false
+    ) => {
+      const idempotencyKey = headers['Idempotency-Key'];
+      assert.equal(idempotencyKey, certificateExpiryIdempotencyKey(payload.eventId));
+      const storedKey = receiverEvents.get(payload.eventId);
+      if (storedKey) {
+        assert.equal(storedKey, idempotencyKey);
+      } else {
+        receiverEvents.set(payload.eventId, idempotencyKey);
+        receiverEffects.push(payload.eventId);
+      }
+      if (loseResponseAfterProcessing) throw new Error('response lost after processing');
+      return storedKey ? 'duplicate' as const : 'applied' as const;
+    };
+    assert.throws(() => receive(requestPayload, initialHeaders, true), /response lost after processing/);
+    assert.equal(receive(requestPayload, automaticRetryHeaders), 'duplicate');
+    assert.equal(receive(requestPayload, manualResendHeaders), 'duplicate');
+    assert.equal(receiverEvents.size, 1);
+    assert.deepEqual(receiverEffects, [requestPayload.eventId]);
     assert.equal(sameWindow, null);
     assert.equal(changedTimeZone, null);
     assert.equal(deliveries, 1);
