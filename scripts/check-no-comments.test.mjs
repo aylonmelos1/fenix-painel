@@ -256,3 +256,62 @@ test('accepts contract-only tags for a public API declaration', () => {
   ]);
   assert.equal(inspectDiff(diff).findings.length, 0);
 });
+
+test('ignores double slashes in JSX text and finds comments after closing tags', () => {
+  const diff = addedDiff('src/View.tsx', [
+    'export const A = () => <p><a href="https://x.com">https://x.com/path</a></p>;',
+    'export const B = () => <tr><td>{a}</td><td>{b ? <a href={`/x/${c}`}>Open</a> : \'-\'}</td></tr>;',
+    '// note'
+  ]);
+  const findings = inspectDiff(diff).findings;
+  assert.deepEqual(findings.map((finding) => finding.lineNumber), [3]);
+});
+
+test('flags comments inside JSX expression containers', () => {
+  const diff = addedDiff('src/View.tsx', ['export const A = () => <div>{/* label */}</div>;']);
+  assert.equal(inspectDiff(diff).findings.length, 1);
+});
+
+test('ignores unquoted css url with double slashes', () => {
+  const diff = addedDiff('src/styles.css', [
+    '.a { background: url(https://x.com/a.png); }',
+    '.b { color: red; }',
+    '/* note */'
+  ]);
+  assert.deepEqual(inspectDiff(diff).findings.map((finding) => finding.lineNumber), [3]);
+});
+
+test('flags a commented function moved from one file to another', () => {
+  const diff = [
+    'diff --git a/src/old.ts b/src/old.ts',
+    '--- a/src/old.ts',
+    '+++ b/src/old.ts',
+    '@@ -1,3 +1,1 @@',
+    ' const keep = 1;',
+    '-// compute total',
+    '-export function total() { return 1; }',
+    'diff --git a/src/new.ts b/src/new.ts',
+    '--- a/src/new.ts',
+    '+++ b/src/new.ts',
+    '@@ -1,1 +1,3 @@',
+    ' const other = 2;',
+    '+// compute total',
+    '+export function total() { return 1; }'
+  ].join('\n');
+  const findings = inspectDiff(diff).findings;
+  assert.deepEqual(findings.map((finding) => [finding.path, finding.lineNumber]), [['src/new.ts', 2]]);
+});
+
+test('ignores comments that already existed in untouched lines', () => {
+  const diff = [
+    'diff --git a/src/a.ts b/src/a.ts',
+    '--- a/src/a.ts',
+    '+++ b/src/a.ts',
+    '@@ -1,3 +1,4 @@',
+    ' // legacy note',
+    ' const a = 1;',
+    '+const b = 2;',
+    ' const c = 3;'
+  ].join('\n');
+  assert.equal(inspectDiff(diff).findings.length, 0);
+});

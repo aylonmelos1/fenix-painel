@@ -3,8 +3,6 @@ name: No comments
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [feat/no-comments-gate]
 
 permissions:
   contents: read
@@ -17,7 +15,7 @@ jobs:
   no-comments:
     name: no-comments / validate
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -25,5 +23,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npm run test:no-comments
       - run: npm run lint

@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import ts from 'typescript';
 import { pathToFileURL } from 'node:url';
 
 export const POLICY_VERSION = '1.0.0';
@@ -70,6 +71,14 @@ function findSequence(text, sequence, start) {
 
 const javascriptExtensions = new Set(['.js', '.jsx', '.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs']);
 
+function scriptKindFor(path) {
+  const extension = extensionFor(path);
+  if (extension === '.tsx') return ts.ScriptKind.TSX;
+  if (extension === '.jsx') return ts.ScriptKind.JSX;
+  if (['.js', '.mjs', '.cjs'].includes(extension)) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
+}
+
 function extractJavaScriptComments(file) {
   const entries = file.sourceLines;
   const starts = [];
@@ -89,191 +98,37 @@ function extractJavaScriptComments(file) {
     }
     return Math.max(0, low - 1);
   };
+  const sourceFile = ts.createSourceFile(file.path, source, ts.ScriptTarget.Latest, true, scriptKindFor(file.path));
+  const ranges = new Map();
+  const collect = (found) => {
+    for (const range of found ?? []) ranges.set(range.pos, range);
+  };
+  const visit = (node) => {
+    if (node.kind !== ts.SyntaxKind.JsxText) collect(ts.getLeadingCommentRanges(source, node.getFullStart()));
+    collect(ts.getTrailingCommentRanges(source, node.end));
+    for (const child of node.getChildren(sourceFile)) visit(child);
+  };
+  visit(sourceFile);
   const comments = [];
-  const templates = [];
-  const parenControls = [];
-  const controlKeywords = new Set(['catch', 'for', 'if', 'switch', 'while', 'with']);
-  const expressionKeywords = new Set(['await', 'case', 'const', 'delete', 'do', 'else', 'finally', 'function', 'in', 'instanceof', 'let', 'new', 'of', 'return', 'throw', 'typeof', 'var', 'void', 'yield']);
-  let index = 0;
-  let regexAllowed = true;
-  let pendingControlParen = false;
-  const addComment = (start, end, opener, closeToken, kind) => {
+  for (const range of [...ranges.values()].sort((a, b) => a.pos - b.pos)) {
+    const { pos: start, end } = range;
+    const isLine = range.kind === ts.SyntaxKind.SingleLineCommentTrivia;
+    const terminated = !isLine && end - start >= 4 && source.endsWith('*/', end);
     const firstLine = lineAt(start);
     const lastLine = lineAt(Math.max(start, end - 1));
     const addedLineNumbers = entries.slice(firstLine, lastLine + 1).filter((entry) => entry.added).map((entry) => entry.lineNumber);
-    if (!addedLineNumbers.length) return;
+    if (!addedLineNumbers.length) continue;
+    const closeToken = terminated ? '*/' : '';
     comments.push({
       path: file.path,
       lineNumber: entries[firstLine]?.lineNumber ?? 0,
       endLine: entries[lastLine]?.lineNumber ?? entries[firstLine]?.lineNumber ?? 0,
-      kind,
-      opener,
+      kind: isLine ? 'line' : 'block',
+      opener: isLine ? '//' : source[start + 2] === '*' ? '/**' : '/*',
       closeToken,
       text: source.slice(start + 2, closeToken ? end - closeToken.length : end),
       addedLineNumbers
     });
-  };
-  const skipString = (quote, start) => {
-    let cursor = start + 1;
-    while (cursor < source.length) {
-      const current = source[cursor];
-      if (current === '\\') {
-        cursor += 2;
-        continue;
-      }
-      if (current === quote) return cursor + 1;
-      if (current === '\n') return cursor;
-      cursor += 1;
-    }
-    return cursor;
-  };
-  const skipRegularExpression = (start) => {
-    let cursor = start + 1;
-    let inCharacterClass = false;
-    while (cursor < source.length) {
-      const current = source[cursor];
-      if (current === '\\') {
-        cursor += 2;
-        continue;
-      }
-      if (current === '\n') return start + 1;
-      if (current === '[') inCharacterClass = true;
-      else if (current === ']') inCharacterClass = false;
-      else if (current === '/' && !inCharacterClass) {
-        cursor += 1;
-        while (/[A-Za-z]/.test(source[cursor] ?? '')) cursor += 1;
-        return cursor;
-      }
-      cursor += 1;
-    }
-    return start + 1;
-  };
-  while (index < source.length) {
-    const template = templates.at(-1);
-    const char = source[index];
-    if (template && !template.inExpression) {
-      if (char === '\\') index += 2;
-      else if (char.charCodeAt(0) === 96) {
-        templates.pop();
-        index += 1;
-        regexAllowed = false;
-      } else if (char.charCodeAt(0) === 36 && source[index + 1] === '{') {
-        template.inExpression = true;
-        template.braceDepth = 1;
-        index += 2;
-        regexAllowed = true;
-      } else index += 1;
-      continue;
-    }
-    if (template?.inExpression && char === '{') {
-      template.braceDepth += 1;
-      index += 1;
-      regexAllowed = true;
-      continue;
-    }
-    if (template?.inExpression && char === '}') {
-      template.braceDepth -= 1;
-      index += 1;
-      if (template.braceDepth === 0) template.inExpression = false;
-      regexAllowed = false;
-      continue;
-    }
-    if (char.charCodeAt(0) === 96) {
-      templates.push({ inExpression: false, braceDepth: 0 });
-      index += 1;
-      pendingControlParen = false;
-      continue;
-    }
-    if (char === '"' || char === "'") {
-      index = skipString(char, index);
-      regexAllowed = false;
-      pendingControlParen = false;
-      continue;
-    }
-    if (char === '/' && source[index + 1] === '/') {
-      let end = index + 2;
-      while (end < source.length && source[end] !== '\n') end += 1;
-      addComment(index, end, '//', '', 'line');
-      index = end;
-      continue;
-    }
-    if (char === '/' && source[index + 1] === '*') {
-      const close = source.indexOf('*/', index + 2);
-      const end = close < 0 ? source.length : close + 2;
-      const opener = source[index + 2] === '*' ? '/**' : '/*';
-      addComment(index, end, opener, close < 0 ? '' : '*/', 'block');
-      index = end;
-      continue;
-    }
-    if (char === '/' && regexAllowed) {
-      const end = skipRegularExpression(index);
-      if (end > index + 1) {
-        index = end;
-        regexAllowed = false;
-        pendingControlParen = false;
-        continue;
-      }
-      index += 1;
-      regexAllowed = true;
-      pendingControlParen = false;
-      continue;
-    }
-    if (/[A-Za-z_]/.test(char)) {
-      let end = index + 1;
-      while (/[A-Za-z0-9_]/.test(source[end] ?? '')) end += 1;
-      const word = source.slice(index, end);
-      regexAllowed = expressionKeywords.has(word);
-      pendingControlParen = controlKeywords.has(word);
-      index = end;
-      continue;
-    }
-    if (/[0-9]/.test(char)) {
-      index += 1;
-      while (/[A-Za-z0-9_.]/.test(source[index] ?? '')) index += 1;
-      regexAllowed = false;
-      pendingControlParen = false;
-      continue;
-    }
-    if (/\s/.test(char)) {
-      index += 1;
-      continue;
-    }
-    if (char === '(') {
-      parenControls.push(pendingControlParen);
-      pendingControlParen = false;
-      regexAllowed = true;
-      index += 1;
-      continue;
-    }
-    if (char === ')') {
-      regexAllowed = parenControls.pop() ?? false;
-      pendingControlParen = false;
-      index += 1;
-      continue;
-    }
-    if (char === '[' || char === ',' || char === ';' || char === ':' || char === '?' || char === '{') {
-      regexAllowed = true;
-      pendingControlParen = false;
-      index += 1;
-      continue;
-    }
-    if (char === ']' || char === '.' || char === '}') {
-      regexAllowed = false;
-      pendingControlParen = false;
-      index += 1;
-      continue;
-    }
-    if ((char === '+' && source[index + 1] === '+') || (char === '-' && source[index + 1] === '-')) {
-      index += 2;
-      regexAllowed = false;
-      pendingControlParen = false;
-      continue;
-    }
-    if (char === '/' && source[index + 1] === '=') index += 2;
-    else if (source.startsWith('=>', index)) index += 2;
-    else index += 1;
-    regexAllowed = true;
-    pendingControlParen = false;
   }
   return comments;
 }
@@ -308,6 +163,11 @@ function extractGenericComments(file) {
       multilineQuote = null;
     }
     while (index < text.length) {
+      const bareUrl = syntax.slashLine && text.slice(index).match(/^url\(\s*(?!["'\s])[^)]*\)/i);
+      if (bareUrl) {
+        index += bareUrl[0].length;
+        continue;
+      }
       if (syntax.html && text.startsWith('<!--', index)) {
         const close = findSequence(text, '-->', index + 4);
         const body = close < 0 ? text.slice(index + 4) : text.slice(index + 4, close);
@@ -508,7 +368,8 @@ export function buildWorkingTreeDiff(baseRef) {
   const selectedBase = baseRef || defaultBaseRef();
   if (!selectedBase) throw new Error('nenhuma referência base disponível; informe origin/main ou HEAD^1');
   runGit(['rev-parse', '--verify', selectedBase + '^{commit}']);
-  let diff = runGit(['diff', '--no-ext-diff', '--no-color', '--unified=2147483647', selectedBase, '--']);
+  const mergeBase = runGit(['merge-base', selectedBase, 'HEAD'], [0, 1]).trim();
+  let diff = runGit(['diff', '--no-ext-diff', '--no-color', '--unified=2147483647', mergeBase || selectedBase, '--']);
   const untracked = runGit(['ls-files', '--others', '--exclude-standard', '-z']);
   for (const path of untracked.split('\0').filter(Boolean)) {
     diff += runGit(['diff', '--no-index', '--no-ext-diff', '--no-color', '--unified=2147483647', '--', '/dev/null', path], [0, 1]);
