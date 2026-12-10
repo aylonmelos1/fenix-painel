@@ -17,7 +17,8 @@ import { extractFenixMeta } from './fenix.js';
 
 const settings = { days: [30], time: '08:00', timeZone: 'America/Bahia', includePrimary: true };
 
-test('loads editable defaults and validates sorted unique positive days, time, and IANA zone', () => {
+export function registerCertificateExpiryTests(register: typeof test): void {
+register('loads editable defaults and validates sorted unique positive days, time, and IANA zone', () => {
   assert.deepEqual(certificateExpirySettingsFromStored(undefined), DEFAULT_CERTIFICATE_EXPIRY_SETTINGS);
   assert.deepEqual(parseCertificateExpirySettings(settings), settings);
   assert.throws(() => parseCertificateExpirySettings({ ...settings, days: [30, 30] }), /não podem se repetir/);
@@ -27,11 +28,11 @@ test('loads editable defaults and validates sorted unique positive days, time, a
   assert.throws(() => parseCertificateExpirySettings({ ...settings, timeZone: 'Not/A_Timezone' }), /IANA válido/);
 });
 
-test('extracts the validity date from the official nested Fênix certificate field', () => {
+register('extracts the validity date from the official nested Fênix certificate field', () => {
   assert.equal(extractFenixMeta({ certificado_aprovacao_externo: { data_validade: '2027-05-31' } }).dataValidade, '2027-05-31');
 });
 
-test('uses only official Fênix expiry dates and matches exact lead-day thresholds', () => {
+register('uses only official Fênix expiry dates and matches exact lead-day thresholds', () => {
   const rows = [
     { id: 'process-avcb', protocol: 'A-30', type: 'Certificado AVCB', payload: JSON.stringify({ fenixMeta: { dataValidade: '2027-05-31' }, estimatedValidityDate: '2027-06-01' }) },
     { id: 'process-clcb', protocol: 'C-30', type: 'Solicitação', payload: JSON.stringify({ fenixMeta: { dataValidade: '2027-05-31', tipoSolicitacaoSlug: 'emissao_clcb' } }) },
@@ -44,7 +45,7 @@ test('uses only official Fênix expiry dates and matches exact lead-day threshol
   assert.equal(daysBetweenDateOnly('2027-05-01', '2027-05-31'), 30);
 });
 
-test('computes local schedule boundaries across midnight and the spring DST jump', () => {
+register('computes local schedule boundaries across midnight and the spring DST jump', () => {
   const beforeBahiaTime = new Date('2027-05-02T10:59:00Z');
   const atBahiaTime = new Date('2027-05-02T11:00:00Z');
   assert.equal(localDateTimeAt(beforeBahiaTime, 'America/Bahia').localDate, '2027-05-02');
@@ -60,7 +61,7 @@ test('computes local schedule boundaries across midnight and the spring DST jump
   assert.equal(isCertificateExpiryDigestDue(new Date('2027-03-14T07:30:00Z'), dstSettings), true);
 });
 
-test('includes the primary account only by explicit opt-in and linked accounts only with active webhook opt-in', () => {
+register('includes the primary account only by explicit opt-in and linked accounts only with active webhook opt-in', () => {
   const accounts = selectEligibleCertificateExpiryAccounts('owner', false, [
     { id: 'enabled', dataUserId: 'data-1', label: 'Conta conectada', status: 'active', paused: 0, webhookEnabled: 1 },
     { id: 'disabled', dataUserId: 'data-2', label: 'Sem opt-in', status: 'active', paused: 0, webhookEnabled: 0 },
@@ -71,7 +72,7 @@ test('includes the primary account only by explicit opt-in and linked accounts o
   assert.deepEqual(selectEligibleCertificateExpiryAccounts('owner', true, []).map(({ key }) => key), ['primary']);
 });
 
-test('persists account-day and certificate item claims so ticks and timezone changes cannot duplicate delivery', () => {
+register('persists account-day and certificate item claims so ticks and timezone changes cannot duplicate delivery', () => {
   const database = new Database(':memory:');
   database.pragma('foreign_keys = ON');
   database.exec('CREATE TABLE users (id TEXT PRIMARY KEY)');
@@ -105,3 +106,4 @@ test('persists account-day and certificate item claims so ticks and timezone cha
   assert.equal((database.prepare('SELECT count(*) AS count FROM certificate_expiry_digest_items').get() as { count: number }).count, 1);
   database.close();
 });
+}

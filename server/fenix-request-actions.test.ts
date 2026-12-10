@@ -11,6 +11,7 @@ import {
   type FenixProcessAction,
   type FenixProcessMeta
 } from './fenix.js';
+import { registerCertificateExpiryTests } from './certificate-expiry.test.js';
 
 test('1. computeFenixProcessActions: Processo Notificado em Vistoria', () => {
   const actions = computeFenixProcessActions({
@@ -514,3 +515,5 @@ test('12. fenixWriteRegraOf: extrai regra terminal do erro de escrita', () => {
   assert.equal(fenixWriteRegraOf(new FenixError('x', 500)), null);
   assert.equal(fenixWriteRegraOf(null), null);
 });
+
+registerCertificateExpiryTests(test);
