@@ -1,4 +1,5 @@
-import { resolve, join } from 'node:path';
+import { dataDirPath } from '../server/core/config.js';
+import { resolve } from 'node:path';
 import { restoreLocalDataBackup } from '../server/local-data-backup.js';
 
 const [backupArg, ...args] = process.argv.slice(2);
@@ -12,7 +13,7 @@ if (!backupArg || !flags.includes('--confirm-stopped')) {
   try {
     const result = await restoreLocalDataBackup(
       resolve(backupArg),
-      resolve(targetArg || process.env.DATA_DIR || join(process.cwd(), 'data')),
+      targetArg ? resolve(targetArg) : dataDirPath(),
       flags.includes('--replace-existing')
     );
     console.log(`Dados restaurados em ${result.directory}`);
