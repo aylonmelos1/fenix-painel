@@ -29,7 +29,7 @@ test('settings/ai routes require a panel session and leave the key untouched wit
 
   const child = spawn(process.execPath, [join(projectRoot, 'node_modules/tsx/dist/cli.mjs'), join(projectRoot, 'server/index.ts')], {
     cwd: directory,
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'test', FENIX_PROXY_TOKEN: '' },
+    env: { ...process.env, DATA_DIR: join(directory, 'data'), PORT: String(port), NODE_ENV: 'test', FENIX_PROXY_TOKEN: '' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
