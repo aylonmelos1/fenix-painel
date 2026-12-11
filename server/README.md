@@ -4,10 +4,10 @@ Backend Express + SQLite. Regras gerais ficam no `AGENTS.md` da raiz. Aqui está
 
 ## Layout
 
-- `index.ts`: sobe o app. Ainda tem as rotas antigas, os timers de sync/versão/push e o `shutdown`. Não adicione rota nova aqui.
+- `index.ts`: sobe o app. Ainda tem as rotas antigas, liga os jobs e faz o `shutdown`. Não adicione rota nova aqui.
 - `core/`: `config.ts` (único lugar com `process.env`), `db.ts` (abre o SQLite e roda `migrate`), `migrations.ts`, `crypto.ts`, `auth.ts` (`sessionGate`, `PUBLIC_API_ROUTES`), `http.ts` (cabeçalhos, `createRateLimiter`), `errors.ts` (`HttpError`, `errorHandler`).
 - `modules/<assunto>/`: `controller.ts`, `service.ts`, `repository.ts`, `index.ts`, `test.ts`.
-- `jobs/`: um arquivo por timer de fundo (hoje `certificate-expiry.ts`).
+- `jobs/`: um arquivo por timer de fundo (`certificate-expiry.ts`, `sync.ts`, `fenix-version.ts`, `push-delivery.ts`).
 - `test-support/`: `server-harness.ts` (sobe o servidor real com Fênix falso), `snapshot.ts`, `route-dump.mjs`, `upstream-guard.mjs` (bloqueia rede externa).
 - `__snapshots__/`: `route-inventory.json` (lista de rotas) e `routes.json` (status e formato de cada rota). Teste: `routes-characterization.test.ts`.
 - Código antigo na raiz de `server/`: `fenix*.ts`, `odoo*.ts`, `webhook.ts`, `push.ts`, `store.ts`, `project-drafts.ts`, `dashboard.ts`. Vai para módulos nas próximas fases.

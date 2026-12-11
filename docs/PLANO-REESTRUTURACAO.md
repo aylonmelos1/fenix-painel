@@ -56,14 +56,14 @@
 - **Correção do diagnóstico:**
   - Produção **usa** o proxy (`fenix.abaincendio.com.br`). A configuração real fica em `/etc/fenix-painel.env`, não em `.env`.
   - O dedicado **não alcança** `fenix.cbm.ba.gov.br` (timeout, provavelmente bloqueio geográfico). A leitura automática da versão falha lá.
-  - Por isso, hoje produção depende de `FENIX_FRONTEND_VERSION=3.0.0` fixo.
+  - Isso foi resolvido pela 1d: `FENIX_FRONTEND_VERSION` não está mais fixo em produção e a versão é detectada sozinha pelo proxy.
 
-**1d. Leitura da versão pelo proxy (pendente).**
+**1d. Leitura da versão pelo proxy (feita, PR #12).**
 - No Worker `~/fenix-mcp/cloudflare/fenix-upstream-proxy`, repassar também `GET /` e `GET /js/app.*.js`, que são públicos e só de leitura.
 - No painel, ler a versão pela origem do proxy, com o token, quando o proxy estiver configurado. Sem proxy, ler da origem oficial.
 - A prova precisa rodar **no dedicado**: a detecção devolve `source: "bundle"`.
 
-**1e. Contas acompanhadas com sessão vencida tentam de novo para sempre (pendente).**
+**1e. Contas acompanhadas com sessão vencida tentam de novo para sempre (feita, PR #14).**
 - `fenix-linked:*` gera um 401 a cada minuto.
 - Correção: marcar a conta como "sessão expirada", parar de sincronizar e pedir um novo login. É o que já acontece com a conta principal.
 
@@ -88,18 +88,25 @@ server/core/
 - A config da URL do Fenix e do token do proxy deixa de ficar repetida entre `fenix.ts` e `fenix-version.ts`.
 - Importar o banco deixa de criar tabelas como efeito colateral. Isso acontece explicitamente ao subir o servidor.
 
-## Fase 4 · `server/jobs/`
+## Fase 4 · `server/jobs/` (feita)
 
-A sincronização, a atualização de históricos, o `runDueSyncs`, os timers (10s/60s/10s) e o desligamento saem do `index.ts`. As variáveis globais de "sincronização em andamento" ficam dentro do próprio job.
+Cada timer de fundo virou um arquivo em `server/jobs/`, com `start...Job()` devolvendo a função de parada, e o `index.ts` só liga e desliga:
+- `sync.ts`: `runDueSyncs` a cada 60s, primeira rodada após 10s.
+- `fenix-version.ts`: detecção da versão do frontend do Fênix no início e a cada 10 min.
+- `push-delivery.ts`: fila de notificações push a cada 10s.
+- `certificate-expiry.ts`: avisos de validade de certificados.
+
+O `runDueSyncs` continua no `index.ts` e é passado ao job, porque depende de `executeSync`, `scheduleHistoryRefresh`, `historyRefreshInProgress` e `userPreferences`, que as rotas também usam. Ele sai quando a Fase 5 mover a sincronização para um módulo.
 
 ## Fase 5 · Módulos no formato MVC (um módulo por PR)
 
 ```
 server/modules/<assunto>/
-  <assunto>.controller.ts   ← rotas: lê req, valida, chama o service, responde
-  <assunto>.service.ts      ← regras de negócio (não conhece Express)
-  <assunto>.repository.ts   ← SQL daquele assunto (único lugar que usa db)
-  <assunto>.test.ts
+  controller.ts   ← rotas: lê req, valida, chama o service, responde
+  service.ts      ← regras de negócio (não conhece Express)
+  repository.ts   ← SQL daquele assunto (único lugar que usa db)
+  index.ts        ← liga as peças e exporta o router e o service
+  test.ts
 ```
 
 Ordem, do mais simples ao mais arriscado:
@@ -118,12 +125,12 @@ No fim, `server/index.ts` fica com umas 30 linhas e `server/app.ts` só registra
 
 ## Fase 6 · Dividir os dois arquivos grandes
 
-- `fenix.ts` (1.874 linhas) vira `modules/fenix/`:
+- `fenix.ts` (1.859 linhas) vira `modules/fenix/`:
   - `client.ts`: HTTP, login, cookies, fila
   - `version.ts`
   - `reads.ts`: perfil, vistorias, SAP
   - `sync.ts`: `syncFenixUser`
-- `project-drafts.ts` (2.658 linhas) vai para `modules/drafts/`:
+- `project-drafts.ts` (2.659 linhas) vai para `modules/drafts/`:
   - repositório
   - validação do payload
   - domínios/CNPJ
@@ -147,7 +154,7 @@ No fim, `server/index.ts` fica com umas 30 linhas e `server/app.ts` só registra
 - Toda fase: o CI (PR #1) fica verde, com typecheck, testes e build.
 - Fases 3 a 6: o teste de fumaça das rotas (Fase 2) dá **o mesmo resultado** antes e depois de cada PR.
 - Fase 1c: um login real em produção.
-- Medida de sucesso: o `index.ts` passa de 4.981 para cerca de 30 linhas. Os 156 SQL espalhados pelas rotas passam a ficar só nos repositórios. Os vários formatos de erro passam a ser um só.
+- Medida de sucesso: o `index.ts` passa de 4.981 (início) para cerca de 30 linhas (hoje 4.911). Os 156 SQL espalhados pelas rotas passam a ficar só nos repositórios. Os vários formatos de erro passam a ser um só.
 
 ## Tamanho
 
@@ -167,5 +174,5 @@ Até o fim da Fase 2 nada muda de lugar. É a parte de menor risco e a que mais 
 
 1. A branch `feat/certificate-expiry-webhook`: revisar e juntar agora (recomendado) ou guardar.
 2. Fechar o PR #3 (a trava de comentários).
-3. Acesso ao `.env` de produção, ou que você confira `FENIX_FRONTEND_VERSION` e `FENIX_BASE_URL` lá.
+3. Acesso ao `.env` de produção, ou que você confira `FENIX_BASE_URL` lá (`FENIX_FRONTEND_VERSION` já não é fixado).
 4. Fazer um login real depois do deploy do 1c.

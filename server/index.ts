@@ -14,14 +14,17 @@ import { countProcessDocuments, deduplicateProcesses, summarizeProcesses, toDash
 import { db } from './core/db.js';
 import { seal, sealBuffer, unseal, unsealBuffer } from './core/crypto.js';
 import { addSession, clearUserFenixSessionExpired, deleteSession, deleteSetting, getSetting, getUserFenixSession, markUserFenixSessionExpired, refreshSession, resolveSession, setSetting, SESSION_TTL_MS } from './store.js';
-import { addProcessDocumentsToWebhook, computeFenixProcessActions, detectFenixFrontendVersion, downloadFenixProtocolReport, FenixError, fenixClientForUser, fenixWriteRegraOf, findFenixTechnicalProjectIdByNumber, getFenixEdificationProfile, getFenixRequestCertificate, getFenixRequestDaeUrl, getFenixRequestNotification, getFenixSapMigrationDetail, getFenixRemanejamentoDetail, getTechnicalProjectBuildingProfile, getTechnicalProjectCertificate, getTechnicalProjectCertificateInfo, getTechnicalProjectDaes, getTechnicalProjectDaePdf, getTechnicalProjectDaeUrl, getTechnicalProjectNotification, getTechnicalProjectProtocolReceipt, getTechnicalProjectProtocolReceiptInfo, inspectFenixSessionCookie, refreshTechnicalProjectDetails, getFenixRequestQueueState, HCAPTCHA_SITE_KEY, listFenixEdificationsForJar, listFenixEdificationsForUser, listFenixRequesterRequests, listFenixSapMigrations, listFenixRemanejamentos, listFenixSurveys, resolveGerarSolicitacaoTipoId, verifyFenixRequesterIdentity, loginFenix, lookupFenixCnae, newSessionId, saveCookieJar, submitFenixTechnicalProject, syncFenixUser, verifyFenixTechnicalProjectSubmission, type FenixBuildingOption, type FenixProcessAction, type FenixProcessMeta } from './fenix.js';
+import { addProcessDocumentsToWebhook, computeFenixProcessActions, downloadFenixProtocolReport, FenixError, fenixClientForUser, fenixWriteRegraOf, findFenixTechnicalProjectIdByNumber, getFenixEdificationProfile, getFenixRequestCertificate, getFenixRequestDaeUrl, getFenixRequestNotification, getFenixSapMigrationDetail, getFenixRemanejamentoDetail, getTechnicalProjectBuildingProfile, getTechnicalProjectCertificate, getTechnicalProjectCertificateInfo, getTechnicalProjectDaes, getTechnicalProjectDaePdf, getTechnicalProjectDaeUrl, getTechnicalProjectNotification, getTechnicalProjectProtocolReceipt, getTechnicalProjectProtocolReceiptInfo, inspectFenixSessionCookie, refreshTechnicalProjectDetails, getFenixRequestQueueState, HCAPTCHA_SITE_KEY, listFenixEdificationsForJar, listFenixEdificationsForUser, listFenixRequesterRequests, listFenixSapMigrations, listFenixRemanejamentos, listFenixSurveys, resolveGerarSolicitacaoTipoId, verifyFenixRequesterIdentity, loginFenix, lookupFenixCnae, newSessionId, saveCookieJar, submitFenixTechnicalProject, syncFenixUser, verifyFenixTechnicalProjectSubmission, type FenixBuildingOption, type FenixProcessAction, type FenixProcessMeta } from './fenix.js';
 import { acquireDraftSubmissionLock, deleteProjectDraft, getFenixDomains, getProjectDraft, isProjectEditDraft, listProjectDrafts, lookupCnpjAndIt14, runDraftAiAssistant, streamDraftAiAssistant, simulateProjectDraft, updateDraftSimulation, updateDraftSubmission, upsertProjectDraft, type ProjectDraftInput, type ProjectDraftMetadata, type DraftAiAssistantRequest } from './project-drafts.js';
 import { buildFenixTechnicalProjectUpdatePayload, isFenixRequestModifiedError, resolveFenixRequestEditAction, submitFenixTechnicalProjectUpdate, verifyFenixTechnicalProjectUpdate } from './fenix-project-edit.js';
 import { resolveFenixBuildingRemoteId, resolveFenixTechnicalProjectRemoteId } from './fenix-project-edit.js';
 import { certificateExpiryRouter } from './modules/certificate-expiry/index.js';
 import { startCertificateExpiryJob } from './jobs/certificate-expiry.js';
+import { startFenixVersionJob } from './jobs/fenix-version.js';
+import { startPushDeliveryJob } from './jobs/push-delivery.js';
+import { startSyncJob } from './jobs/sync.js';
 import { buildWebhookTestPayload, deliverWebhookLogged, getWebhookDeliveryLog, resendWebhookDelivery, validateWebhookUrl, WEBHOOK_SETTING } from './webhook.js';
-import { dispatchPendingPushDeliveries, getWebPushConfig, normalizePushSubscription, removePushSubscription, savePushSubscription } from './push.js';
+import { getWebPushConfig, normalizePushSubscription, removePushSubscription, savePushSubscription } from './push.js';
 import { attachOdooDocument, createOdooActivity, createOdooInternalNote, findOdooProjectSuggestions, getOdooActivityAssignees, getOdooProject, getOdooProjectAttachment, getOdooProjectAttachmentPreviews, getOdooProjectStages, getOdooSettingsStatus, isOdooConfigured, odooProjectExists, OdooApiError, prepareOdooConfiguration, saveOdooConfiguration, searchOdooMentionPeople, setOdooProjectStage, updateOdooActivity, verifyOdooConfiguration, type OdooUploadFile } from './odoo.js';
 import { resolveLatestFenixSituation } from './odoo-document-note.js';
 import { FENIX_UPLOAD_BLOCKED_MESSAGE, FENIX_UPLOAD_CONTEXTS, buildFenixUploadPlan, isFenixUploadSendEnabled } from './fenix-uploads.js';
@@ -4892,21 +4895,16 @@ async function runDueSyncs() {
     }
   }
 }
-void detectFenixFrontendVersion({ forceRefresh: true });
-const fenixVersionTimer = setInterval(() => void detectFenixFrontendVersion({ forceRefresh: true }), 10 * 60_000);
-const startupSyncTimer = setTimeout(() => void runDueSyncs(), 10_000);
-const syncTimer = setInterval(() => void runDueSyncs(), 60_000);
+const stopFenixVersionJob = startFenixVersionJob();
+const stopSyncJob = startSyncJob(runDueSyncs);
 const stopCertificateExpiryJob = startCertificateExpiryJob((error) => logger.warn(`Falha ao processar os avisos de validade de certificados: ${error instanceof Error ? error.message : String(error)}`));
-const pushDeliveryTimer = setInterval(() => {
-  void dispatchPendingPushDeliveries().catch(() => logger.warn('Falha ao processar a fila de notificações em segundo plano.'));
-}, 10_000);
+const stopPushDeliveryJob = startPushDeliveryJob(() => logger.warn('Falha ao processar a fila de notificações em segundo plano.'));
 
 function shutdown() {
-  clearInterval(syncTimer);
-  clearInterval(pushDeliveryTimer);
+  stopSyncJob();
+  stopPushDeliveryJob();
   stopCertificateExpiryJob();
-  clearInterval(fenixVersionTimer);
-  clearTimeout(startupSyncTimer);
+  stopFenixVersionJob();
   server.close(() => { db.close(); process.exit(0); });
 }
 process.on('SIGINT', shutdown);
