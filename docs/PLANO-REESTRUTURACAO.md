@@ -110,7 +110,7 @@ server/modules/<assunto>/
 ```
 
 Ordem, do mais simples ao mais arriscado:
-1. `settings`
+1. `settings` (feito: IA, renovações, filtros dos menus e preferências; webhook e Odoo ficam nos módulos deles)
 2. `notifications` + `push`
 3. `webhook`
 4. `auth` + `session`

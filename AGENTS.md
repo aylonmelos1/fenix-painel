@@ -10,7 +10,7 @@ Stack: Node >= 20.12 (CI usa 22), TypeScript, Express 4, SQLite (`better-sqlite3
 
 ## Mapa do código
 
-- `server/index.ts`: ainda gigante (~4900 linhas). Cria o app, monta o router, tem as rotas antigas, liga os jobs e faz o desligamento. As rotas antigas saem dele aos poucos (veja o plano).
+- `server/index.ts`: ainda gigante (~4800 linhas). Cria o app, monta o router, tem as rotas antigas, liga os jobs e faz o desligamento. As rotas antigas saem dele aos poucos (veja o plano).
 - `server/core/`: base que todo código do servidor usa.
   - `config.ts`: única leitura de `process.env` (porta, `DATA_DIR`, upstream do Fênix, VAPID, flags).
   - `db.ts`: abre o SQLite em `DATA_DIR`, roda `migrate` e o seed da conta demo.
@@ -25,7 +25,7 @@ Stack: Node >= 20.12 (CI usa 22), TypeScript, Express 4, SQLite (`better-sqlite3
   - `repository.ts`: todo o SQL do assunto.
   - `index.ts`: liga repository, service e controller e exporta o que o resto usa.
   - `test.ts`: testes do módulo.
-  - Hoje só existe `certificate-expiry/` (a referência).
+  - Hoje existem `certificate-expiry/` (a referência) e `settings/` (IA, renovações, filtros dos menus e preferências; exporta `userPreferences` e `processMenuFiltersFrom` para o `index.ts`).
 - `server/jobs/`: timers de fundo. `certificate-expiry.ts`, `sync.ts` (recebe o `runDueSyncs`, que ainda mora no `index.ts`), `fenix-version.ts` e `push-delivery.ts`.
 - `server/fenix.ts`: cliente do Fênix (login, cookies, leituras, `syncFenixUser`). `fenix-version.ts` detecta a versão do frontend. Também `fenix-eligibility.ts`, `fenix-project-edit.ts`, `fenix-uploads.ts`.
 - `server/odoo.ts` e `odoo-*.ts`: integração Odoo.
@@ -69,4 +69,4 @@ Commits em português no formato `tipo(escopo): assunto`. PR em português com `
 
 ## Plano e próximo passo
 
-`docs/PLANO-REESTRUTURACAO.md`. Fases 0 a 4 prontas (CI, correções, rede de segurança de rotas, `server/core/`, `server/jobs/`) e o primeiro módulo (`certificate-expiry`) está de pé. Próximo: **Fase 5** (um módulo por PR, do mais simples ao mais arriscado).
+`docs/PLANO-REESTRUTURACAO.md`. Fases 0 a 4 prontas (CI, correções, rede de segurança de rotas, `server/core/`, `server/jobs/`) e o primeiro módulo (`certificate-expiry`) está de pé. Fase 5 em andamento (um módulo por PR): `settings` pronto, próximo `notifications` + `push`.
