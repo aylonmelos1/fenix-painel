@@ -34,6 +34,7 @@ function setup(settings: Partial<CertificateExpirySettings> = {}) {
   const behavior: { failures: Array<Error | null> } = { failures: [] };
   const fenixCalls: string[] = [];
   const warns: Array<{ message: string; meta: unknown }> = [];
+  const logs: Array<{ message: string; meta: unknown }> = [];
   const fenix: { data: Record<string, unknown> | null; error: Error | null } = { data: null, error: null };
   const odooPartner: { value: { id: number | null; name: string | null } | null; error: Error | null } = { value: null, error: null };
   const deps = {
@@ -47,6 +48,7 @@ function setup(settings: Partial<CertificateExpirySettings> = {}) {
       return odooPartner.value;
     },
     warn: (message: string, meta: unknown) => { warns.push({ message, meta }); },
+    info: (message: string, meta: unknown) => { logs.push({ message, meta }); },
     send: async (url: string, payload: object, key: string) => {
       calls.push({ url, payload: payload as Record<string, any>, key });
       const failure = behavior.failures.shift();
@@ -77,7 +79,7 @@ function setup(settings: Partial<CertificateExpirySettings> = {}) {
   };
   const deliveries = () => db.prepare('SELECT * FROM webhook_deliveries ORDER BY id').all() as Array<Record<string, any>>;
   const digestState = () => db.prepare('SELECT * FROM certificate_expiry_digests ORDER BY id').all() as Array<Record<string, any>>;
-  return { db, repo, service, restart, fenixCalls, warns, fenix, odooPartner, calls, sleeps, behavior, addSync, addCertificate, addConnection, deliveries, digestState };
+  return { db, repo, service, restart, fenixCalls, warns, logs, fenix, odooPartner, calls, sleeps, behavior, addSync, addCertificate, addConnection, deliveries, digestState };
 }
 
 const httpError = (status: number) => new Error(`Webhook retornou HTTP ${status}.`);
@@ -99,6 +101,35 @@ test('settings: defaults, validation and ordering rules', () => {
   bad({ includePrimary: 'yes' });
   assert.throws(() => parseSettings(null), { status: 400 });
   assert.equal(settingsFromStored('{broken').days[0], 30);
+});
+
+test('daily checks log a count per account and local date, including zero, without personal data', async () => {
+  const ctx = setup();
+  ctx.addSync('owner');
+  ctx.addCertificate('owner', null, '1', '2027-05-31');
+  const dataUserId = ctx.addConnection('private-connection');
+  ctx.addSync(dataUserId);
+  ctx.addCertificate(dataUserId, 'private-connection', '2', '2027-05-30');
+
+  await ctx.service.tick(NOW);
+
+  assert.deepEqual(ctx.logs.map(({ meta }) => meta), [
+    { localDate: '2027-05-01', count: 1 },
+    { localDate: '2027-05-01', count: 0 }
+  ]);
+  assert.doesNotMatch(JSON.stringify(ctx.logs), /private-connection|Cliente Sigiloso|Rua Endereco Secreto|2027\/2/);
+  assert.equal(ctx.digestState().length, 2);
+  assert.equal(ctx.repo.getLastCheck()!.localDate, '2027-05-01');
+  assert.equal(ctx.repo.getLastCheck()!.checkedAt, NOW.toISOString());
+
+  await ctx.service.tick(NOW);
+  assert.equal(ctx.logs.length, 2);
+
+  const nextDay = new Date('2027-05-02T12:00:00.000Z');
+  await ctx.service.tick(nextDay);
+  assert.equal(ctx.logs.length, 4);
+  assert.equal(ctx.repo.getLastCheck()!.localDate, '2027-05-02');
+  assert.equal(ctx.repo.getLastCheck()!.checkedAt, nextDay.toISOString());
 });
 
 test('threshold selection uses civil dates in America/Bahia', () => {
@@ -216,7 +247,7 @@ test('opt-in filtering: primary off by default, only active unpaused opted-in co
   assert.deepEqual(ctx.calls.map((call) => call.payload.account.reference).sort(), ['connection:ok', 'primary']);
 });
 
-test('accounts without a successful last sync wait for it, and empty digests are never sent', async () => {
+test('accounts without a successful last sync wait for it, and empty digests are recorded without sending', async () => {
   const ctx = setup();
   ctx.addSync('owner', 'error');
   ctx.addCertificate('owner', null, '1', '2027-05-31');
@@ -233,7 +264,9 @@ test('accounts without a successful last sync wait for it, and empty digests are
   await empty.service.tick(NOW);
   assert.equal(empty.calls.length, 0);
   assert.equal(empty.deliveries().length, 0);
-  assert.equal(empty.digestState().length, 0);
+  assert.equal(empty.digestState().length, 1);
+  assert.equal(empty.logs.length, 1);
+  assert.deepEqual(empty.logs[0]!.meta, { localDate: '2027-05-01', count: 0 });
 
   const disabled = setup({ days: [] });
   disabled.addSync('owner');
@@ -379,12 +412,12 @@ test('HTTP routes: settings round trip, validation, demo block and resend', asyn
 
   const initial = await fetch(`${base}/settings/certificate-expiry`);
   assert.equal(initial.status, 200);
-  assert.deepEqual(await initial.json(), { settings: { ...BAHIA } });
+  assert.deepEqual(await initial.json(), { settings: { ...BAHIA }, lastCheck: { localDate: '2027-05-01', timeZone: 'America/Bahia', checkedAt: NOW.toISOString() } });
 
   const next = { days: [15, 30], time: '09:15', timeZone: 'America/Sao_Paulo', includePrimary: false };
   const saved = await fetch(`${base}/settings/certificate-expiry`, { method: 'PUT', headers: json, body: JSON.stringify({ settings: next }) });
   assert.equal(saved.status, 200);
-  assert.deepEqual(await (await fetch(`${base}/settings/certificate-expiry`)).json(), { settings: next });
+  assert.deepEqual(await (await fetch(`${base}/settings/certificate-expiry`)).json(), { settings: next, lastCheck: { localDate: '2027-05-01', timeZone: 'America/Bahia', checkedAt: NOW.toISOString() } });
 
   const invalid = await fetch(`${base}/settings/certificate-expiry`, { method: 'PUT', headers: json, body: JSON.stringify({ settings: { ...next, days: [30, 15] } }) });
   assert.equal(invalid.status, 400);
@@ -585,7 +618,8 @@ test('client data: linked account fetches with the connection data user and its 
     sleep: async () => {},
     fetchClientData: async (userId) => { users.push(userId); return FENIX_DATA; },
     fetchOdooPartner: async () => null,
-    warn: () => {}
+    warn: () => {},
+    info: () => {}
   });
   await service.tick(NOW);
   assert.deepEqual(users, [dataUser]);
