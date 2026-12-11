@@ -28,12 +28,35 @@ function skipReason(route: Route) {
   return null;
 }
 
+function overlaps(a: string, b: string) {
+  const left = a.split('/');
+  const right = b.split('/');
+  const length = Math.max(left.length, right.length);
+  for (let i = 0; i < length; i++) {
+    const x = left[i];
+    const y = right[i];
+    if (x === '*' || y === '*') return true;
+    if (x === undefined || y === undefined) return false;
+    if (x !== y && !x.startsWith(':') && !y.startsWith(':')) return false;
+  }
+  return true;
+}
+
 test('route inventory matches the committed snapshot', async () => {
   const routes = await discoverRoutes();
   assert.ok(routes.length > 100, `Inventário suspeito: ${routes.length} rotas.`);
   const labels = routes.map((route) => route.label);
   assert.equal(new Set(labels).size, labels.length, 'Rota registrada em duplicidade.');
   for (const label of [...STREAMING_ROUTES, ...PRODUCTION_ONLY_ROUTES]) assert.ok(labels.includes(label), `Rota marcada não existe mais: ${label}`);
+  assert.equal(labels.at(-1), 'GET *', 'O fallback do SPA precisa ser a última rota registrada.');
+  const matchable = routes.filter((route) => !PRODUCTION_ONLY_ROUTES.has(route.label));
+  const found: string[] = [];
+  matchable.forEach((first, index) => {
+    for (const second of matchable.slice(index + 1)) {
+      if (first.method === second.method && overlaps(first.path, second.path)) found.push([first.label, second.label].sort().join(' <> '));
+    }
+  });
+  assert.deepEqual(found.sort(), [], 'Duas rotas do mesmo método podem casar o mesmo caminho: a ordem de registro passa a importar.');
   assertMatchesSnapshot(join(snapshotDirectory, 'route-inventory.json'), labels);
 });
 
