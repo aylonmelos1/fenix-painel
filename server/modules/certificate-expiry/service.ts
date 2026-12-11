@@ -191,6 +191,7 @@ export type ServiceDeps = {
   fetchClientData: (dataUserId: string, building: BuildingSource) => Promise<FenixClientData | null>;
   fetchOdooPartner: (projectId: number) => Promise<{ id: number | null; name: string | null } | null>;
   warn: (message: string, meta: { status?: number; errorName?: string }) => void;
+  info: (message: string, meta: { localDate: string; count: number }) => void;
   send: (url: string, payload: object, idempotencyKey: string) => Promise<void>;
   validateUrl: (url: string) => Promise<unknown>;
   sleep: (ms: number) => Promise<void>;
@@ -275,8 +276,7 @@ export function createService(repo: CertificateExpiryRepository, deps: ServiceDe
     for (const account of accounts) {
       if (repo.digestExists(ownerUserId, account.key, localDate) || !repo.lastSyncSucceeded(account.dataUserId)) continue;
       const items = buildItems(repo.listCertificateRows(account), settings, localDate);
-      if (items.length === 0) continue;
-      const contexts = await clientContexts(ownerUserId, account, items);
+      const contexts = items.length ? await clientContexts(ownerUserId, account, items) : new Map<string, ClientContext>();
       const accountLabel = account.connectionId ? 'Conta conectada' : 'Conta principal';
       const created = repo.createDigest({
         ownerUserId, account, localDate, timeZone: settings.timeZone, occurredAt: now.toISOString(), items,
@@ -296,12 +296,16 @@ export function createService(repo: CertificateExpiryRepository, deps: ServiceDe
           };
         }
       });
-      if (created) await attempt(ownerUserId, created.deliveryId, 'automatic', now);
+      if (!created) continue;
+      deps.info('Ciclo diário de avisos de validade concluído', { localDate, count: created.items.length });
+      if (created.deliveryId !== null) await attempt(ownerUserId, created.deliveryId, 'automatic', now);
     }
   }
 
   return {
     getSettings: () => settingsFromStored(repo.getSettingsJson()),
+
+    getLastCheck: () => repo.getLastCheck(),
 
     saveSettings(value: unknown) {
       const settings = parseSettings(value);
