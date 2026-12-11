@@ -1,79 +1,19 @@
 {
-  "GET /api/health": {
-    "noSession": 200,
-    "session": {
-      "path": "/api/health",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "now": "string",
-        "ok": "boolean",
-        "service": "string",
-        "version": "string"
-      }
-    }
-  },
-  "GET /api/config": {
-    "noSession": 200,
-    "session": {
-      "path": "/api/config",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "hcaptchaSiteKey": "string"
-      }
-    }
-  },
-  "GET /api/auth/login/progress/:id": {
-    "noSession": 400,
-    "session": {
-      "path": "/api/auth/login/progress/missing-id",
-      "status": 400,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/auth/login": {
-    "noSession": 400,
-    "session": {
-      "path": "/api/auth/login",
-      "status": 400,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/auth/session/refresh": {
+  "DELETE /api/buildings/:buildingId/documents/:documentId": {
     "noSession": 401,
     "session": {
-      "path": "/api/auth/session/refresh",
-      "status": 200,
+      "path": "/api/buildings/missing-buildingId/documents/missing-documentId",
+      "status": 404,
       "contentType": "application/json; charset=utf-8",
       "keys": {
-        "expiresAt": "string",
-        "ok": "boolean"
+        "error": "string"
       }
     }
   },
-  "POST /api/auth/demo": {
-    "noSession": 200,
+  "DELETE /api/drafts/:id": {
+    "noSession": 401,
     "session": {
-      "path": "/api/auth/demo",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "demo": "boolean",
-        "ok": "boolean"
-      }
-    }
-  },
-  "POST /api/auth/logout": {
-    "noSession": 200,
-    "session": {
-      "path": "/api/auth/logout",
+      "path": "/api/drafts/missing-id",
       "status": 200,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -81,57 +21,10 @@
       }
     }
   },
-  "GET /api/auth/me": {
+  "DELETE /api/fenix-connections/:id": {
     "noSession": 401,
     "session": {
-      "path": "/api/auth/me",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "user": "object"
-      }
-    }
-  },
-  "GET /api/fenix-session/status": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-session/status",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "expiresAt": "null",
-        "fenixUserId": "string",
-        "lastError": "string",
-        "status": "string"
-      }
-    }
-  },
-  "POST /api/fenix-session/reauthenticate": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-session/reauthenticate",
-      "status": 400,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/fenix-connections/login": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-connections/login",
-      "status": 400,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/fenix-connections/pending/:id/buildings": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-connections/pending/missing-id/buildings",
+      "path": "/api/fenix-connections/missing-id",
       "status": 404,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -150,121 +43,10 @@
       }
     }
   },
-  "GET /api/fenix-connections": {
+  "DELETE /api/push/subscriptions": {
     "noSession": 401,
     "session": {
-      "path": "/api/fenix-connections",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "connections": "array"
-      }
-    }
-  },
-  "POST /api/fenix-connections": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-connections",
-      "status": 409,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/fenix-connections/:id/buildings": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-connections/missing-id/buildings",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "PUT /api/fenix-connections/:id/buildings": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-connections/missing-id/buildings",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "PATCH /api/fenix-connections/:id": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-connections/missing-id",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/fenix-connections/:id/sync": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-connections/missing-id/sync",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/fenix-connections/:id/reauthenticate": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-connections/missing-id/reauthenticate",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "DELETE /api/fenix-connections/:id": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-connections/missing-id",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/fenix-domains": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-domains",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "blockedPtsCnaes": "array",
-        "counties": "array",
-        "decrees": "array",
-        "divisionGroups": "array",
-        "exemptions": "array",
-        "glpClasses": "array",
-        "heights": "array",
-        "institutionSizes": "array",
-        "occupationGroups": "array",
-        "projectTypes": "array",
-        "securityMeasures": "array",
-        "specialRisks": "array",
-        "stateDecrees": "array"
-      }
-    }
-  },
-  "GET /api/fenix-cnae/:code": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix-cnae/missing-code",
+      "path": "/api/push/subscriptions",
       "status": 400,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -272,10 +54,82 @@
       }
     }
   },
-  "GET /api/cnpj-it14/:cnpj": {
+  "DELETE /api/settings/ai": {
     "noSession": 401,
     "session": {
-      "path": "/api/cnpj-it14/missing-cnpj",
+      "path": "/api/settings/ai",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "configured": "boolean"
+      }
+    }
+  },
+  "DELETE /api/settings/certificate-expiry/webhook": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/certificate-expiry/webhook",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "configured": "boolean"
+      }
+    }
+  },
+  "DELETE /api/settings/odoo": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/odoo",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "apiKeyConfigured": "boolean",
+        "configured": "boolean",
+        "database": "string",
+        "url": "string"
+      }
+    }
+  },
+  "DELETE /api/settings/webhook": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/webhook",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "configured": "boolean"
+      }
+    }
+  },
+  "GET *": {
+    "skip": "production-only"
+  },
+  "GET /api/ai/sessions": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/ai/sessions",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "sessions": "array"
+      }
+    }
+  },
+  "GET /api/ai/sessions/:id": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/ai/sessions/missing-id",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/auth/login/progress/:id": {
+    "noSession": 400,
+    "session": {
+      "path": "/api/auth/login/progress/missing-id",
       "status": 400,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -283,123 +137,13 @@
       }
     }
   },
-  "GET /api/drafts": {
+  "GET /api/auth/me": {
     "noSession": 401,
     "session": {
-      "path": "/api/drafts",
+      "path": "/api/auth/me",
       "status": 200,
       "contentType": "application/json; charset=utf-8",
       "keys": {
-        "drafts": "array"
-      }
-    }
-  },
-  "GET /api/drafts/:id": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/drafts/missing-id",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    },
-    "happy": {
-      "path": "/api/drafts/{id}",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "draft": "object",
-        "ok": "boolean"
-      }
-    }
-  },
-  "POST /api/drafts": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/drafts",
-      "status": 201,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "draft": "object",
-        "validation": "object"
-      }
-    }
-  },
-  "DELETE /api/drafts/:id": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/drafts/missing-id",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "ok": "boolean"
-      }
-    }
-  },
-  "POST /api/drafts/:id/simulate": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/drafts/missing-id/simulate",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/drafts/:id/submit": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/drafts/missing-id/submit",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/drafts/:id/verify-submission": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/drafts/missing-id/verify-submission",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/drafts/ai-assistant": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/drafts/ai-assistant",
-      "status": 400,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/drafts/ai-assistant/stream": {
-    "skip": "streaming",
-    "noSession": 401,
-    "session": 400
-  },
-  "GET /api/dashboard": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/dashboard",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "buildings": "array",
-        "historyRefresh": "object",
-        "metrics": "object",
-        "processMenuFilters": "object",
-        "processes": "array",
-        "sourceAccounts": "array",
-        "sync": "object",
         "user": "object"
       }
     }
@@ -415,145 +159,37 @@
       }
     }
   },
-  "GET /api/fenix/list-filter-schema": {
+  "GET /api/buildings/:buildingId/documents": {
     "noSession": 401,
     "session": {
-      "path": "/api/fenix/list-filter-schema",
+      "path": "/api/buildings/missing-buildingId/documents",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    },
+    "happy": {
+      "path": "/api/buildings/{buildingId}/documents",
       "status": 200,
       "contentType": "application/json; charset=utf-8",
       "keys": {
-        "edificacaoFiltros": "array",
-        "note": "string",
-        "ordenacao": "array",
-        "permissions": "array",
-        "projetoFlags": "array",
-        "projetoTecnicoFiltros": "array",
-        "solicitacaoFiltros": "array",
-        "tipoLista": "array",
-        "tipoPessoa": "array"
+        "documents": "array"
       }
     }
   },
-  "GET /api/requests": {
+  "GET /api/buildings/:buildingId/documents/:documentId/download": {
     "noSession": 401,
     "session": {
-      "path": "/api/requests",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "requests": "array"
-      }
-    }
-  },
-  "GET /api/requests/:localRequestId/official-summary": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/requests/missing-localRequestId/official-summary",
+      "path": "/api/buildings/missing-buildingId/documents/missing-documentId/download",
       "status": 404,
       "contentType": "application/json; charset=utf-8",
       "keys": {
         "error": "string"
       }
-    }
-  },
-  "GET /api/requests/:localRequestId/payments": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/requests/missing-localRequestId/payments",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/requests/:localRequestId/payments/:daeId/open": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/requests/missing-localRequestId/payments/missing-daeId/open",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/requests/:localRequestId/project-details": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/requests/missing-localRequestId/project-details",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/fenix/requester-profile/:sourceAccountKey": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix/requester-profile/missing-sourceAccountKey",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/fenix/vistorias": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix/vistorias",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "partial": "boolean",
-        "vistorias": "array",
-        "warnings": "array"
-      }
-    }
-  },
-  "GET /api/fenix/migracoes-sap": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix/migracoes-sap",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "migracoes": "array",
-        "partial": "boolean",
-        "warnings": "array"
-      }
-    }
-  },
-  "GET /api/fenix/migracoes-sap/:sourceAccountKey/:recordId": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix/migracoes-sap/missing-sourceAccountKey/missing-recordId",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/fenix/remanejamentos": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix/remanejamentos",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "partial": "boolean",
-        "remanejamentos": "array",
-        "warnings": "array"
-      }
-    }
-  },
-  "GET /api/fenix/remanejamentos/:sourceAccountKey/:recordId": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix/remanejamentos/missing-sourceAccountKey/missing-recordId",
+    },
+    "happy": {
+      "path": "/api/buildings/{buildingId}/documents/{documentId}/download",
       "status": 404,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -583,25 +219,6 @@
       }
     }
   },
-  "GET /api/buildings/:buildingId/odoo/suggestions": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-buildingId/odoo/suggestions",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    },
-    "happy": {
-      "path": "/api/buildings/{buildingId}/odoo/suggestions",
-      "status": 503,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
   "GET /api/buildings/:buildingId/odoo/assignees": {
     "noSession": 401,
     "session": {
@@ -614,6 +231,25 @@
     },
     "happy": {
       "path": "/api/buildings/{buildingId}/odoo/assignees",
+      "status": 409,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/buildings/:buildingId/odoo/attachments/:attachmentId": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/buildings/missing-buildingId/odoo/attachments/missing-attachmentId",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    },
+    "happy": {
+      "path": "/api/buildings/{buildingId}/odoo/attachments/{attachmentId}",
       "status": 409,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -678,17 +314,6 @@
       }
     }
   },
-  "PUT /api/buildings/:buildingId/odoo/project": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-buildingId/odoo/project",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
   "GET /api/buildings/:buildingId/odoo/stages": {
     "noSession": 401,
     "session": {
@@ -708,36 +333,10 @@
       }
     }
   },
-  "PUT /api/buildings/:buildingId/odoo/stage": {
+  "GET /api/buildings/:buildingId/odoo/suggestions": {
     "noSession": 401,
     "session": {
-      "path": "/api/buildings/missing-buildingId/odoo/stage",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/buildings/:buildingId/odoo/notes": {
-    "skip": "multipart",
-    "noSession": 401,
-    "session": 404
-  },
-  "POST /api/buildings/:buildingId/odoo/activities": {
-    "skip": "multipart",
-    "noSession": 401,
-    "session": 404
-  },
-  "PUT /api/buildings/:buildingId/odoo/activities/:activityId": {
-    "skip": "multipart",
-    "noSession": 401,
-    "session": 404
-  },
-  "GET /api/buildings/:buildingId/odoo/attachments/:attachmentId": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-buildingId/odoo/attachments/missing-attachmentId",
+      "path": "/api/buildings/missing-buildingId/odoo/suggestions",
       "status": 404,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -745,175 +344,7 @@
       }
     },
     "happy": {
-      "path": "/api/buildings/{buildingId}/odoo/attachments/{attachmentId}",
-      "status": 409,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/buildings/:buildingId/odoo/attachment-previews": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-buildingId/odoo/attachment-previews",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/buildings/:buildingId/odoo/documents": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-buildingId/odoo/documents",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/buildings/:buildingId/documents": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-buildingId/documents",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    },
-    "happy": {
-      "path": "/api/buildings/{buildingId}/documents",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "documents": "array"
-      }
-    }
-  },
-  "POST /api/buildings/:buildingId/documents": {
-    "skip": "multipart",
-    "noSession": 401,
-    "session": 404
-  },
-  "GET /api/buildings/:buildingId/documents/:documentId/download": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-buildingId/documents/missing-documentId/download",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    },
-    "happy": {
-      "path": "/api/buildings/{buildingId}/documents/{documentId}/download",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "DELETE /api/buildings/:buildingId/documents/:documentId": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-buildingId/documents/missing-documentId",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/fenix/uploads/contexts": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/fenix/uploads/contexts",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "blockReason": "string",
-        "blocked": "boolean",
-        "contexts": "array",
-        "sendEnabled": "boolean"
-      }
-    }
-  },
-  "POST /api/buildings/:buildingId/documents/:documentId/send-plan": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-buildingId/documents/missing-documentId/send-plan",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/buildings/:buildingId/documents/:documentId/send": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-buildingId/documents/missing-documentId/send",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/sync/status": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/sync/status",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "completedAt": "null",
-        "failed": "number",
-        "lastSync": "null",
-        "message": "string",
-        "phase": "null",
-        "processed": "number",
-        "requestQueue": "object",
-        "startedAt": "null",
-        "status": "string",
-        "total": "number"
-      }
-    }
-  },
-  "GET /api/notifications": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/notifications",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "notifications": "array",
-        "unreadCount": "number"
-      }
-    }
-  },
-  "GET /api/push/config": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/push/config",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "enabled": "boolean",
-        "publicKey": "null",
-        "reason": "string"
-      }
-    }
-  },
-  "POST /api/push/subscriptions": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/push/subscriptions",
+      "path": "/api/buildings/{buildingId}/odoo/suggestions",
       "status": 503,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -921,43 +352,10 @@
       }
     }
   },
-  "DELETE /api/push/subscriptions": {
+  "GET /api/buildings/:buildingId/processes/:processId/certificate": {
     "noSession": 401,
     "session": {
-      "path": "/api/push/subscriptions",
-      "status": 400,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/notifications/read-all": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/notifications/read-all",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "ok": "boolean"
-      }
-    }
-  },
-  "POST /api/notifications/:id/read": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/notifications/missing-id/read",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "ok": "boolean"
-      }
-    }
-  },
-  "GET /api/buildings/:id": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-id",
+      "path": "/api/buildings/missing-buildingId/processes/missing-processId/certificate",
       "status": 404,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -965,43 +363,7 @@
       }
     },
     "happy": {
-      "path": "/api/buildings/{id}",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "building": "object",
-        "processes": "array"
-      }
-    }
-  },
-  "POST /api/buildings/:buildingId/history/refresh": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/buildings/missing-buildingId/history/refresh",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/renewals": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/renewals",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "overdueLimitDays": "number",
-        "renewals": "array",
-        "windowMonths": "number"
-      }
-    }
-  },
-  "PUT /api/renewals/:id/disposition": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/renewals/missing-id/disposition",
+      "path": "/api/buildings/{buildingId}/processes/{processId}/certificate",
       "status": 404,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -1047,10 +409,10 @@
       }
     }
   },
-  "GET /api/buildings/:buildingId/processes/:processId/certificate": {
+  "GET /api/buildings/:buildingId/processes/:processId/notification": {
     "noSession": 401,
     "session": {
-      "path": "/api/buildings/missing-buildingId/processes/missing-processId/certificate",
+      "path": "/api/buildings/missing-buildingId/processes/missing-processId/notification",
       "status": 404,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -1058,7 +420,7 @@
       }
     },
     "happy": {
-      "path": "/api/buildings/{buildingId}/processes/{processId}/certificate",
+      "path": "/api/buildings/{buildingId}/processes/{processId}/notification",
       "status": 404,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -1085,10 +447,10 @@
       }
     }
   },
-  "GET /api/buildings/:buildingId/processes/:processId/notification": {
+  "GET /api/buildings/:id": {
     "noSession": 401,
     "session": {
-      "path": "/api/buildings/missing-buildingId/processes/missing-processId/notification",
+      "path": "/api/buildings/missing-id",
       "status": 404,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -1096,7 +458,670 @@
       }
     },
     "happy": {
-      "path": "/api/buildings/{buildingId}/processes/{processId}/notification",
+      "path": "/api/buildings/{id}",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "building": "object",
+        "processes": "array"
+      }
+    }
+  },
+  "GET /api/cnpj-it14/:cnpj": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/cnpj-it14/missing-cnpj",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/config": {
+    "noSession": 200,
+    "session": {
+      "path": "/api/config",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "hcaptchaSiteKey": "string"
+      }
+    }
+  },
+  "GET /api/dashboard": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/dashboard",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "buildings": "array",
+        "historyRefresh": "object",
+        "metrics": "object",
+        "processMenuFilters": "object",
+        "processes": "array",
+        "sourceAccounts": "array",
+        "sync": "object",
+        "user": "object"
+      }
+    }
+  },
+  "GET /api/drafts": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/drafts",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "drafts": "array"
+      }
+    }
+  },
+  "GET /api/drafts/:id": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/drafts/missing-id",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    },
+    "happy": {
+      "path": "/api/drafts/{id}",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "draft": "object",
+        "ok": "boolean"
+      }
+    }
+  },
+  "GET /api/fenix-cnae/:code": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-cnae/missing-code",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/fenix-connections": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-connections",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "connections": "array"
+      }
+    }
+  },
+  "GET /api/fenix-connections/:id/buildings": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-connections/missing-id/buildings",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/fenix-connections/pending/:id/buildings": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-connections/pending/missing-id/buildings",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/fenix-domains": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-domains",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "blockedPtsCnaes": "array",
+        "counties": "array",
+        "decrees": "array",
+        "divisionGroups": "array",
+        "exemptions": "array",
+        "glpClasses": "array",
+        "heights": "array",
+        "institutionSizes": "array",
+        "occupationGroups": "array",
+        "projectTypes": "array",
+        "securityMeasures": "array",
+        "specialRisks": "array",
+        "stateDecrees": "array"
+      }
+    }
+  },
+  "GET /api/fenix-session/status": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-session/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "expiresAt": "null",
+        "fenixUserId": "string",
+        "lastError": "string",
+        "status": "string"
+      }
+    }
+  },
+  "GET /api/fenix/list-filter-schema": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix/list-filter-schema",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "edificacaoFiltros": "array",
+        "note": "string",
+        "ordenacao": "array",
+        "permissions": "array",
+        "projetoFlags": "array",
+        "projetoTecnicoFiltros": "array",
+        "solicitacaoFiltros": "array",
+        "tipoLista": "array",
+        "tipoPessoa": "array"
+      }
+    }
+  },
+  "GET /api/fenix/migracoes-sap": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix/migracoes-sap",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "migracoes": "array",
+        "partial": "boolean",
+        "warnings": "array"
+      }
+    }
+  },
+  "GET /api/fenix/migracoes-sap/:sourceAccountKey/:recordId": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix/migracoes-sap/missing-sourceAccountKey/missing-recordId",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/fenix/remanejamentos": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix/remanejamentos",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "partial": "boolean",
+        "remanejamentos": "array",
+        "warnings": "array"
+      }
+    }
+  },
+  "GET /api/fenix/remanejamentos/:sourceAccountKey/:recordId": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix/remanejamentos/missing-sourceAccountKey/missing-recordId",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/fenix/requester-profile/:sourceAccountKey": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix/requester-profile/missing-sourceAccountKey",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/fenix/uploads/contexts": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix/uploads/contexts",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "blockReason": "string",
+        "blocked": "boolean",
+        "contexts": "array",
+        "sendEnabled": "boolean"
+      }
+    }
+  },
+  "GET /api/fenix/vistorias": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix/vistorias",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "partial": "boolean",
+        "vistorias": "array",
+        "warnings": "array"
+      }
+    }
+  },
+  "GET /api/health": {
+    "noSession": 200,
+    "session": {
+      "path": "/api/health",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "now": "string",
+        "ok": "boolean",
+        "service": "string",
+        "version": "string"
+      }
+    }
+  },
+  "GET /api/notifications": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/notifications",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "notifications": "array",
+        "unreadCount": "number"
+      }
+    }
+  },
+  "GET /api/push/config": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/push/config",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "enabled": "boolean",
+        "publicKey": "null",
+        "reason": "string"
+      }
+    }
+  },
+  "GET /api/renewals": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/renewals",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "overdueLimitDays": "number",
+        "renewals": "array",
+        "windowMonths": "number"
+      }
+    }
+  },
+  "GET /api/requests": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/requests",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "requests": "array"
+      }
+    }
+  },
+  "GET /api/requests/:localRequestId/official-summary": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/requests/missing-localRequestId/official-summary",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/requests/:localRequestId/payments": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/requests/missing-localRequestId/payments",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/requests/:localRequestId/payments/:daeId/open": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/requests/missing-localRequestId/payments/missing-daeId/open",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/requests/:localRequestId/project-details": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/requests/missing-localRequestId/project-details",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/settings/ai": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/ai",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "configured": "boolean",
+        "model": "string"
+      }
+    }
+  },
+  "GET /api/settings/certificate-expiry": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/certificate-expiry",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "settings": "object"
+      }
+    }
+  },
+  "GET /api/settings/certificate-expiry/webhook": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/certificate-expiry/webhook",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "configured": "boolean"
+      }
+    }
+  },
+  "GET /api/settings/odoo": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/odoo",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "apiKeyConfigured": "boolean",
+        "configured": "boolean",
+        "database": "string",
+        "url": "string"
+      }
+    }
+  },
+  "GET /api/settings/preferences": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/preferences",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "aiCustomPrompt": "string",
+        "aiDataAccess": "boolean",
+        "aiIncludeDocuments": "boolean",
+        "aiMaxProcesses": "number",
+        "aiResponsePrompt": "string",
+        "syncIntervalMinutes": "number"
+      }
+    }
+  },
+  "GET /api/settings/process-menu-filters": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/process-menu-filters",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "filters": "object"
+      }
+    }
+  },
+  "GET /api/settings/renewals": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/renewals",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "overdueLimitDays": "number",
+        "windowMonths": "number"
+      }
+    }
+  },
+  "GET /api/settings/webhook": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/webhook",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "configured": "boolean"
+      }
+    }
+  },
+  "GET /api/sync/status": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/sync/status",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "completedAt": "null",
+        "failed": "number",
+        "lastSync": "null",
+        "message": "string",
+        "phase": "null",
+        "processed": "number",
+        "requestQueue": "object",
+        "startedAt": "null",
+        "status": "string",
+        "total": "number"
+      }
+    }
+  },
+  "GET /api/webhook/log": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/webhook/log",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "deliveries": "array"
+      }
+    }
+  },
+  "PATCH /api/fenix-connections/:id": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-connections/missing-id",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/ai/chat": {
+    "skip": "streaming",
+    "noSession": 401,
+    "session": 400
+  },
+  "POST /api/ai/insight": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/ai/insight",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/ai/sessions": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/ai/sessions",
+      "status": 201,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "buildingId": "null",
+        "createdAt": "string",
+        "id": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "POST /api/auth/demo": {
+    "noSession": 200,
+    "session": {
+      "path": "/api/auth/demo",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "demo": "boolean",
+        "ok": "boolean"
+      }
+    }
+  },
+  "POST /api/auth/login": {
+    "noSession": 400,
+    "session": {
+      "path": "/api/auth/login",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/auth/logout": {
+    "noSession": 200,
+    "session": {
+      "path": "/api/auth/logout",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "ok": "boolean"
+      }
+    }
+  },
+  "POST /api/auth/session/refresh": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/auth/session/refresh",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "expiresAt": "string",
+        "ok": "boolean"
+      }
+    }
+  },
+  "POST /api/buildings/:buildingId/documents": {
+    "skip": "multipart",
+    "noSession": 401,
+    "session": 404
+  },
+  "POST /api/buildings/:buildingId/documents/:documentId/send": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/buildings/missing-buildingId/documents/missing-documentId/send",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/buildings/:buildingId/documents/:documentId/send-plan": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/buildings/missing-buildingId/documents/missing-documentId/send-plan",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/buildings/:buildingId/history/refresh": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/buildings/missing-buildingId/history/refresh",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/buildings/:buildingId/odoo/activities": {
+    "skip": "multipart",
+    "noSession": 401,
+    "session": 404
+  },
+  "POST /api/buildings/:buildingId/odoo/attachment-previews": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/buildings/missing-buildingId/odoo/attachment-previews",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/buildings/:buildingId/odoo/documents": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/buildings/missing-buildingId/odoo/documents",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/buildings/:buildingId/odoo/notes": {
+    "skip": "multipart",
+    "noSession": 401,
+    "session": 404
+  },
+  "POST /api/buildings/:buildingId/processes/:processId/create-edit-draft": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/buildings/missing-buildingId/processes/missing-processId/create-edit-draft",
       "status": 404,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -1115,11 +1140,193 @@
       }
     }
   },
-  "POST /api/buildings/:buildingId/processes/:processId/create-edit-draft": {
+  "POST /api/certificate-expiry/deliveries/:id/resend": {
     "noSession": 401,
     "session": {
-      "path": "/api/buildings/missing-buildingId/processes/missing-processId/create-edit-draft",
+      "path": "/api/certificate-expiry/deliveries/missing-id/resend",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/drafts": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/drafts",
+      "status": 201,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "draft": "object",
+        "validation": "object"
+      }
+    }
+  },
+  "POST /api/drafts/:id/simulate": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/drafts/missing-id/simulate",
       "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/drafts/:id/submit": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/drafts/missing-id/submit",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/drafts/:id/verify-submission": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/drafts/missing-id/verify-submission",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/drafts/ai-assistant": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/drafts/ai-assistant",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/drafts/ai-assistant/stream": {
+    "skip": "streaming",
+    "noSession": 401,
+    "session": 400
+  },
+  "POST /api/fenix-connections": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-connections",
+      "status": 409,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/fenix-connections/:id/reauthenticate": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-connections/missing-id/reauthenticate",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/fenix-connections/:id/sync": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-connections/missing-id/sync",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/fenix-connections/login": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-connections/login",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/fenix-session/reauthenticate": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-session/reauthenticate",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/notifications/:id/read": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/notifications/missing-id/read",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "ok": "boolean"
+      }
+    }
+  },
+  "POST /api/notifications/read-all": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/notifications/read-all",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "ok": "boolean"
+      }
+    }
+  },
+  "POST /api/push/subscriptions": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/push/subscriptions",
+      "status": 503,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/settings/certificate-expiry/webhook/test": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/certificate-expiry/webhook/test",
+      "status": 409,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/settings/odoo/test": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/odoo/test",
+      "status": 400,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "POST /api/settings/webhook/test": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/settings/webhook/test",
+      "status": 409,
       "contentType": "application/json; charset=utf-8",
       "keys": {
         "error": "string"
@@ -1139,15 +1346,63 @@
       }
     }
   },
-  "GET /api/settings/ai": {
+  "POST /api/webhook/log/:id/resend": {
     "noSession": 401,
     "session": {
-      "path": "/api/settings/ai",
-      "status": 200,
+      "path": "/api/webhook/log/missing-id/resend",
+      "status": 400,
       "contentType": "application/json; charset=utf-8",
       "keys": {
-        "configured": "boolean",
-        "model": "string"
+        "error": "string"
+      }
+    }
+  },
+  "PUT /api/buildings/:buildingId/odoo/activities/:activityId": {
+    "skip": "multipart",
+    "noSession": 401,
+    "session": 404
+  },
+  "PUT /api/buildings/:buildingId/odoo/project": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/buildings/missing-buildingId/odoo/project",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "PUT /api/buildings/:buildingId/odoo/stage": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/buildings/missing-buildingId/odoo/stage",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "PUT /api/fenix-connections/:id/buildings": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/fenix-connections/missing-id/buildings",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "PUT /api/renewals/:id/disposition": {
+    "noSession": 401,
+    "session": {
+      "path": "/api/renewals/missing-id/disposition",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
       }
     }
   },
@@ -1163,28 +1418,6 @@
       }
     }
   },
-  "DELETE /api/settings/ai": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/ai",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "configured": "boolean"
-      }
-    }
-  },
-  "GET /api/settings/certificate-expiry": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/certificate-expiry",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "settings": "object"
-      }
-    }
-  },
   "PUT /api/settings/certificate-expiry": {
     "noSession": 401,
     "session": {
@@ -1193,17 +1426,6 @@
       "contentType": "application/json; charset=utf-8",
       "keys": {
         "error": "string"
-      }
-    }
-  },
-  "GET /api/settings/certificate-expiry/webhook": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/certificate-expiry/webhook",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "configured": "boolean"
       }
     }
   },
@@ -1218,32 +1440,10 @@
       }
     }
   },
-  "DELETE /api/settings/certificate-expiry/webhook": {
+  "PUT /api/settings/odoo": {
     "noSession": 401,
     "session": {
-      "path": "/api/settings/certificate-expiry/webhook",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "configured": "boolean"
-      }
-    }
-  },
-  "POST /api/settings/certificate-expiry/webhook/test": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/certificate-expiry/webhook/test",
-      "status": 409,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/certificate-expiry/deliveries/:id/resend": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/certificate-expiry/deliveries/missing-id/resend",
+      "path": "/api/settings/odoo",
       "status": 400,
       "contentType": "application/json; charset=utf-8",
       "keys": {
@@ -1251,37 +1451,14 @@
       }
     }
   },
-  "GET /api/settings/webhook": {
+  "PUT /api/settings/preferences": {
     "noSession": 401,
     "session": {
-      "path": "/api/settings/webhook",
-      "status": 200,
+      "path": "/api/settings/preferences",
+      "status": 400,
       "contentType": "application/json; charset=utf-8",
       "keys": {
-        "configured": "boolean"
-      }
-    }
-  },
-  "GET /api/settings/renewals": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/renewals",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "overdueLimitDays": "number",
-        "windowMonths": "number"
-      }
-    }
-  },
-  "GET /api/settings/process-menu-filters": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/process-menu-filters",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "filters": "object"
+        "error": "string"
       }
     }
   },
@@ -1317,182 +1494,5 @@
         "error": "string"
       }
     }
-  },
-  "POST /api/settings/webhook/test": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/webhook/test",
-      "status": 409,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/webhook/log": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/webhook/log",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "deliveries": "array"
-      }
-    }
-  },
-  "POST /api/webhook/log/:id/resend": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/webhook/log/missing-id/resend",
-      "status": 400,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "DELETE /api/settings/webhook": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/webhook",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "configured": "boolean"
-      }
-    }
-  },
-  "GET /api/settings/odoo": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/odoo",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "apiKeyConfigured": "boolean",
-        "configured": "boolean",
-        "database": "string",
-        "url": "string"
-      }
-    }
-  },
-  "POST /api/settings/odoo/test": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/odoo/test",
-      "status": 400,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "PUT /api/settings/odoo": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/odoo",
-      "status": 400,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "DELETE /api/settings/odoo": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/odoo",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "apiKeyConfigured": "boolean",
-        "configured": "boolean",
-        "database": "string",
-        "url": "string"
-      }
-    }
-  },
-  "GET /api/settings/preferences": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/preferences",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "aiCustomPrompt": "string",
-        "aiDataAccess": "boolean",
-        "aiIncludeDocuments": "boolean",
-        "aiMaxProcesses": "number",
-        "aiResponsePrompt": "string",
-        "syncIntervalMinutes": "number"
-      }
-    }
-  },
-  "PUT /api/settings/preferences": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/settings/preferences",
-      "status": 400,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/ai/insight": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/ai/insight",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "GET /api/ai/sessions": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/ai/sessions",
-      "status": 200,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "sessions": "array"
-      }
-    }
-  },
-  "POST /api/ai/sessions": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/ai/sessions",
-      "status": 201,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "buildingId": "null",
-        "createdAt": "string",
-        "id": "string",
-        "title": "string",
-        "updatedAt": "string"
-      }
-    }
-  },
-  "GET /api/ai/sessions/:id": {
-    "noSession": 401,
-    "session": {
-      "path": "/api/ai/sessions/missing-id",
-      "status": 404,
-      "contentType": "application/json; charset=utf-8",
-      "keys": {
-        "error": "string"
-      }
-    }
-  },
-  "POST /api/ai/chat": {
-    "skip": "streaming",
-    "noSession": 401,
-    "session": 400
-  },
-  "GET *": {
-    "skip": "production-only"
   }
 }
