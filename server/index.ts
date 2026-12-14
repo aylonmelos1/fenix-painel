@@ -14,11 +14,12 @@ import { countProcessDocuments, deduplicateProcesses, summarizeProcesses, toDash
 import { db } from './core/db.js';
 import { seal, sealBuffer, unseal, unsealBuffer } from './core/crypto.js';
 import { addSession, clearUserFenixSessionExpired, deleteSession, deleteSetting, getSetting, getUserFenixSession, markUserFenixSessionExpired, refreshSession, resolveSession, setSetting, SESSION_TTL_MS } from './store.js';
-import { addProcessDocumentsToWebhook, computeFenixProcessActions, downloadFenixProtocolReport, FenixError, fenixClientForUser, fenixWriteRegraOf, findFenixTechnicalProjectIdByNumber, getFenixEdificationProfile, getFenixRequestCertificate, getFenixRequestDaeUrl, getFenixRequestNotification, getFenixSapMigrationDetail, getFenixRemanejamentoDetail, getTechnicalProjectBuildingProfile, getTechnicalProjectCertificate, getTechnicalProjectCertificateInfo, getTechnicalProjectDaes, getTechnicalProjectDaePdf, getTechnicalProjectDaeUrl, getTechnicalProjectNotification, getTechnicalProjectProtocolReceipt, getTechnicalProjectProtocolReceiptInfo, inspectFenixSessionCookie, refreshTechnicalProjectDetails, getFenixRequestQueueState, HCAPTCHA_SITE_KEY, listFenixEdificationsForJar, listFenixEdificationsForUser, listFenixRequesterRequests, listFenixSapMigrations, listFenixRemanejamentos, listFenixSurveys, resolveGerarSolicitacaoTipoId, verifyFenixRequesterIdentity, loginFenix, lookupFenixCnae, newSessionId, saveCookieJar, submitFenixTechnicalProject, syncFenixUser, verifyFenixTechnicalProjectSubmission, type FenixBuildingOption, type FenixProcessAction, type FenixProcessMeta } from './fenix.js';
+import { addProcessDocumentsToWebhook, computeFenixProcessActions, downloadFenixProtocolReport, FenixError, fenixClientForUser, fenixWriteRegraOf, findFenixTechnicalProjectIdByNumber, getFenixEdificationProfile, getFenixRequestCertificate, getFenixRequestDaeUrl, getFenixRequestNotification, getFenixSapMigrationDetail, getFenixRemanejamentoDetail, getTechnicalProjectBuildingProfile, getTechnicalProjectCertificate, getTechnicalProjectCertificateInfo, getTechnicalProjectDaes, getTechnicalProjectDaePdf, getTechnicalProjectDaeUrl, getTechnicalProjectNotification, getTechnicalProjectProtocolReceipt, getTechnicalProjectProtocolReceiptInfo, inspectFenixSessionCookie, refreshTechnicalProjectDetails, HCAPTCHA_SITE_KEY, listFenixEdificationsForJar, listFenixEdificationsForUser, listFenixRequesterRequests, listFenixSapMigrations, listFenixRemanejamentos, listFenixSurveys, resolveGerarSolicitacaoTipoId, verifyFenixRequesterIdentity, loginFenix, lookupFenixCnae, newSessionId, saveCookieJar, submitFenixTechnicalProject, syncFenixUser, verifyFenixTechnicalProjectSubmission, type FenixBuildingOption, type FenixProcessAction, type FenixProcessMeta } from './fenix.js';
 import { acquireDraftSubmissionLock, deleteProjectDraft, getFenixDomains, getProjectDraft, isProjectEditDraft, listProjectDrafts, lookupCnpjAndIt14, runDraftAiAssistant, streamDraftAiAssistant, simulateProjectDraft, updateDraftSimulation, updateDraftSubmission, upsertProjectDraft, type ProjectDraftInput, type ProjectDraftMetadata, type DraftAiAssistantRequest } from './project-drafts.js';
 import { buildFenixTechnicalProjectUpdatePayload, isFenixRequestModifiedError, resolveFenixRequestEditAction, submitFenixTechnicalProjectUpdate, verifyFenixTechnicalProjectUpdate } from './fenix-project-edit.js';
 import { resolveFenixBuildingRemoteId, resolveFenixTechnicalProjectRemoteId } from './fenix-project-edit.js';
 import { processMenuFiltersFrom, settingsRouter, userPreferences } from './modules/settings/index.js';
+import { notificationsRouter } from './modules/notifications/index.js';
 import { certificateExpiryRouter } from './modules/certificate-expiry/index.js';
 import { startCertificateExpiryJob } from './jobs/certificate-expiry.js';
 import { startFenixVersionJob } from './jobs/fenix-version.js';
@@ -3193,27 +3194,7 @@ app.post('/api/buildings/:buildingId/documents/:documentId/send', (req, res) => 
   }
   return res.status(409).json({ error: FENIX_UPLOAD_BLOCKED_MESSAGE, blocked: true, reason: 'contrato_sem_homologacao' });
 });
-app.get('/api/sync/status', (_req, res) => {
-  const userId = res.locals.user.id;
-  const requestQueue = getFenixRequestQueueState();
-  const lastSync = (db.prepare('SELECT last_sync FROM users WHERE id=?').get(userId) as { last_sync: string | null } | undefined)?.last_sync ?? null;
-  const latestSync = db.prepare('SELECT status,started_at,completed_at,message FROM sync_runs WHERE user_id=? ORDER BY id DESC LIMIT 1').get(userId) as { status: string; started_at: string; completed_at: string | null; message: string } | undefined;
-  const history = db.prepare('SELECT status,started_at,completed_at,total_count,processed_count,failed_count,message FROM history_refresh_state WHERE user_id=?').get(userId) as any;
-  if (latestSync?.status === 'running') return res.json({ status: 'running', startedAt: latestSync.started_at, lastSync, phase: 'sync', total: history?.total_count || 0, processed: history?.processed_count || 0, failed: history?.failed_count || 0, message: 'Sincronizando os dados do Fênix.', requestQueue });
-  if (latestSync?.status === 'error' && (!history?.completed_at || Date.parse(latestSync.completed_at || '') > Date.parse(history.completed_at))) return res.json({ status: 'error', startedAt: latestSync.started_at, completedAt: latestSync.completed_at, lastSync, phase: 'sync', total: 0, processed: 0, failed: 0, message: latestSync.message, requestQueue });
-  return res.json(history ? { status: history.status, startedAt: history.started_at, completedAt: history.completed_at, lastSync, phase: 'history', total: history.total_count, processed: history.processed_count, failed: history.failed_count, message: history.message, requestQueue } : { status: 'idle', startedAt: null, completedAt: null, lastSync, phase: null, total: 0, processed: 0, failed: 0, message: '', requestQueue });
-});
-app.get('/api/notifications', (_req, res) => {
-  const userIds = dataUserIds(res.locals.user.id);
-  const visibleNotification = `n.user_id IN (${sqlMarks(userIds.length)}) AND (n.building_id IS NULL OR (b.id IS NOT NULL AND ${ACTIVE_BUILDING_SQL}))`;
-  const notifications = db.prepare(`SELECT n.id,n.building_id AS buildingId,n.process_id AS processId,n.title,n.message,n.created_at AS createdAt,n.read_at AS readAt,fc.label AS sourceAccountName,fc.paused AS sourceAccountPaused
-    FROM notifications n LEFT JOIN fenix_connections fc ON fc.data_user_id=n.user_id
-    LEFT JOIN buildings b ON b.id=n.building_id AND b.user_id=n.user_id
-    WHERE ${visibleNotification} ORDER BY n.id DESC LIMIT 50`).all(...userIds);
-  const unreadCount = (db.prepare(`SELECT count(*) AS count FROM notifications n LEFT JOIN buildings b ON b.id=n.building_id AND b.user_id=n.user_id
-    WHERE ${visibleNotification} AND n.read_at IS NULL`).get(...userIds) as { count: number }).count;
-  res.json({ notifications, unreadCount });
-});
+app.use('/api', notificationsRouter);
 app.get('/api/push/config', (_req, res) => {
   if (res.locals.user.demo) return res.json({ enabled: false, publicKey: null, reason: 'demo' });
   const config = getWebPushConfig();
