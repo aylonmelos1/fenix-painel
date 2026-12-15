@@ -69,4 +69,4 @@ Commits em português no formato `tipo(escopo): assunto`. PR em português com `
 
 ## Plano e próximo passo
 
-`docs/PLANO-REESTRUTURACAO.md`. Fases 0 a 4 prontas (CI, correções, rede de segurança de rotas, `server/core/`, `server/jobs/`) e o primeiro módulo (`certificate-expiry`) está de pé. Fase 5 em andamento (um módulo por PR): `settings` pronto, próximo `notifications` + `push`.
+`docs/PLANO-REESTRUTURACAO.md`. Fases 0 a 4 prontas (CI, correções, rede de segurança de rotas, `server/core/`, `server/jobs/`) e o primeiro módulo (`certificate-expiry`) está de pé. Fase 5 em andamento (um módulo por PR): `settings` pronto; a ordem é `notifications`, `requests`, `renewals` e `buildings`. O `integration-api` vem depois dessas extrações; `push` e fluxos de escrita ficam para depois da integração.
