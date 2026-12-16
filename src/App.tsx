@@ -3557,12 +3557,14 @@ function OdooIntegrationSettings() {
 }
 
 type CertificateExpirySettings = { days: number[]; time: string; timeZone: string; includePrimary: boolean };
+type CertificateExpiryLastCheck = { checkedAt: string; localDate: string; timeZone: string } | null;
 
 function CertificateExpiryIntegration() {
   const [daysText, setDaysText] = useState('30');
   const [time, setTime] = useState('08:00');
   const [timeZone, setTimeZone] = useState('America/Bahia');
   const [includePrimary, setIncludePrimary] = useState(false);
+  const [lastCheck, setLastCheck] = useState<CertificateExpiryLastCheck>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -3574,8 +3576,8 @@ function CertificateExpiryIntegration() {
   const [hookBusy, setHookBusy] = useState(false);
   useEffect(() => {
     api<{ configured: boolean }>('/api/settings/certificate-expiry/webhook').then((result) => setDedicated(result.configured)).catch((e) => setHookError(e.message));
-    api<{ settings: CertificateExpirySettings }>('/api/settings/certificate-expiry').then(({ settings }) => {
-      setDaysText(settings.days.join(', ')); setTime(settings.time); setTimeZone(settings.timeZone); setIncludePrimary(settings.includePrimary);
+    api<{ settings: CertificateExpirySettings; lastCheck: CertificateExpiryLastCheck }>('/api/settings/certificate-expiry').then(({ settings, lastCheck: check }) => {
+      setDaysText(settings.days.join(', ')); setTime(settings.time); setTimeZone(settings.timeZone); setIncludePrimary(settings.includePrimary); setLastCheck(check);
     }).catch((e) => setError(e.message));
   }, []);
   async function save(event: FormEvent) {
@@ -3609,6 +3611,7 @@ function CertificateExpiryIntegration() {
   }, 'Não foi possível remover o webhook dedicado.');
   return <section className="settings-card">
     <div className="settings-card-heading"><span className="settings-card-icon connection-icon"><CalendarClock size={19} /></span><div><h2>Avisos de validade AVCB/CLCB</h2><p>Um resumo diário por conta, enviado ao webhook, com os certificados que chegam exatamente aos prazos escolhidos.</p></div></div>
+    <small className="field-hint">Última verificação: {lastCheck ? `${lastCheck.localDate} às ${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: lastCheck.timeZone }).format(new Date(lastCheck.checkedAt))} (${lastCheck.timeZone})` : 'ainda não realizada'}</small>
     <form className="settings-form" onSubmit={(event) => void save(event)}>
       <label>Dias restantes para avisar<input value={daysText} onChange={(event) => setDaysText(event.target.value)} placeholder="90, 60, 30" /></label>
       <small className="field-hint">Até 20 números inteiros positivos, sem repetir. Deixe vazio para desativar.</small>

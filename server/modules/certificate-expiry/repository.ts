@@ -64,6 +64,8 @@ export function createRepository(db: Database.Database) {
   return {
     getSettingsJson: () => readSetting(SETTINGS_KEY),
 
+    getLastCheck: () => db.prepare('SELECT local_date AS localDate, time_zone AS timeZone, created_at AS checkedAt FROM certificate_expiry_digests ORDER BY created_at DESC, id DESC LIMIT 1').get() as { localDate: string; timeZone: string; checkedAt: string } | undefined ?? null,
+
     saveSettingsJson(value: string) {
       db.prepare(`INSERT INTO settings(key, value_ciphertext, updated_at) VALUES (?, ?, ?)
         ON CONFLICT(key) DO UPDATE SET value_ciphertext = excluded.value_ciphertext, updated_at = excluded.updated_at`)
@@ -132,6 +134,7 @@ export function createRepository(db: Database.Database) {
           digestId, input.ownerUserId, input.account.key, item.buildingId, item.processId, item.certificateType, item.validUntil, item.thresholdDays
         ).changes === 1);
         if (fresh.length === 0) {
+          if (input.items.length === 0) return { deliveryId: null, payload: null, items: fresh };
           db.prepare('DELETE FROM certificate_expiry_digests WHERE id=?').run(digestId);
           return null;
         }
