@@ -47,7 +47,7 @@ Stack: Node >= 20.12 (CI usa 22), TypeScript, Express 4, SQLite (`better-sqlite3
 8. **Testes:** runner nativo do Node. Testes do módulo ficam em `server/modules/<assunto>/test.ts`; os demais em `server/*.test.ts` e `server/core/*.test.ts`. Os testes usam `DATA_DIR` temporário (`server/test-data-dir.mjs`), e o harness de rotas bloqueia conexão externa. Nunca aponte teste para dados reais.
 9. **Privacidade:** nunca registre em log nem imprima segredo, token, CPF/CNPJ, telefone ou e-mail. A sincronização remove dado pessoal de propósito (`cleanLabel`, `safeBuildingPayload` em `server/fenix.ts`). Não desfaça isso.
 10. **Produção:** agente nunca faz deploy nem reinicia produção, e nunca mexe em `/opt/fenix-painel`, nos dados dele nem em `/etc/fenix-painel.env`. Deploy é do dono/orquestrador, depois de aprovação.
-11. **Fênix:** nunca reaproveite token de hCaptcha (vale uma vez). A versão do frontend é detectada sozinha (`server/fenix-version.ts`); não fixe `FENIX_FRONTEND_VERSION` para "consertar" algo.
+11. **Fênix:** nunca reaproveite token de hCaptcha (vale uma vez). A versão do frontend é detectada sozinha (`server/fenix-version.ts`); não fixe `FENIX_FRONTEND_VERSION` para "consertar" algo. A sincronização automática usa a sessão guardada do Fênix e não depende de sessão ativa no painel; ela para quando o Fênix recusa a sessão (`fenix_session_expired` na conta principal, `reauth_required` nas conectadas).
 12. **Um assunto por PR.** Correção de bug e refatoração nunca no mesmo PR. Refatoração não muda comportamento.
 
 ## Antes de abrir o PR
