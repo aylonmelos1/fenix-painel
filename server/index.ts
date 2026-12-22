@@ -12,6 +12,7 @@ import OpenAI from 'openai';
 import { Logger } from 'tslog';
 import { countProcessDocuments, deduplicateProcesses, summarizeProcesses, toDashboardProcess } from './dashboard.js';
 import { db } from './core/db.js';
+import { createBuildingsRouter } from './modules/buildings/index.js';
 import { seal, sealBuffer, unseal, unsealBuffer } from './core/crypto.js';
 import { addSession, clearUserFenixSessionExpired, deleteSession, deleteSetting, getSetting, getUserFenixSession, markUserFenixSessionExpired, refreshSession, resolveSession, setSetting, SESSION_TTL_MS } from './store.js';
 import { addProcessDocumentsToWebhook, computeFenixProcessActions, downloadFenixProtocolReport, FenixError, fenixClientForUser, fenixWriteRegraOf, findFenixTechnicalProjectIdByNumber, getFenixEdificationProfile, getFenixRequestCertificate, getFenixRequestDaeUrl, getFenixRequestNotification, getFenixSapMigrationDetail, getFenixRemanejamentoDetail, getTechnicalProjectBuildingProfile, getTechnicalProjectCertificate, getTechnicalProjectCertificateInfo, getTechnicalProjectDaes, getTechnicalProjectDaePdf, getTechnicalProjectDaeUrl, getTechnicalProjectNotification, getTechnicalProjectProtocolReceipt, getTechnicalProjectProtocolReceiptInfo, inspectFenixSessionCookie, refreshTechnicalProjectDetails, HCAPTCHA_SITE_KEY, listFenixEdificationsForJar, listFenixEdificationsForUser, listFenixRequesterRequests, listFenixSapMigrations, listFenixRemanejamentos, listFenixSurveys, resolveGerarSolicitacaoTipoId, verifyFenixRequesterIdentity, loginFenix, lookupFenixCnae, newSessionId, saveCookieJar, submitFenixTechnicalProject, syncFenixUser, verifyFenixTechnicalProjectSubmission, type FenixBuildingOption, type FenixProcessAction, type FenixProcessMeta } from './fenix.js';
@@ -1689,7 +1690,7 @@ app.post('/api/drafts/ai-assistant/stream', draftAiRateLimiter, async (req, res)
 });
 
 app.get('/api/dashboard', async (_req, res) => res.json(await dashboardPayload(res.locals.user)));
-app.get('/api/buildings', async (_req, res) => res.json({ buildings: (await dashboardPayload(res.locals.user)).buildings }));
+app.use('/api', createBuildingsRouter(dashboardPayload));
 app.get('/api/fenix/list-filter-schema', (_req, res) => {
   // Esquema canônico dos filtros novos observados na captura viva
   // (/tmp/fenix-capture/rede-cdp.json). Somente painel local, sem rede.
