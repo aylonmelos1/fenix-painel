@@ -21,6 +21,7 @@ import { resolveFenixBuildingRemoteId, resolveFenixTechnicalProjectRemoteId } fr
 import { processMenuFiltersFrom, settingsRouter, userPreferences } from './modules/settings/index.js';
 import { notificationsRouter } from './modules/notifications/index.js';
 import { requestsRouter } from './modules/requests/index.js';
+import { renewalsRouter } from './modules/renewals/index.js';
 import { certificateExpiryRouter } from './modules/certificate-expiry/index.js';
 import { startCertificateExpiryJob } from './jobs/certificate-expiry.js';
 import { startFenixVersionJob } from './jobs/fenix-version.js';
@@ -3395,60 +3396,7 @@ app.post('/api/buildings/:buildingId/history/refresh', async (req, res) => {
   }
 });
 
-app.get('/api/renewals', (req, res) => {
-  const userId = res.locals.user.id;
-  const sourceUserIds = dataUserIds(userId);
-  const archivedView = req.query.view === 'archived';
-  const configuredMonths = Number(getSetting('renewal_window_months') || 2);
-  const windowMonths = Number.isInteger(configuredMonths) && configuredMonths >= 1 && configuredMonths <= 24 ? configuredMonths : 2;
-  const configuredOverdueDays = Number(getSetting('renewal_overdue_limit_days') ?? 60);
-  const overdueLimitDays = Number.isInteger(configuredOverdueDays) && configuredOverdueDays >= 0 && configuredOverdueDays <= 365 ? configuredOverdueDays : 60;
-  const rows = db.prepare(`SELECT p.id,p.building_id,p.protocol,p.type,p.status,p.stage,p.payload,
-    b.reference AS building_reference,b.municipality,h.timeline_json,d.disposition,fc.label AS source_account_name,fc.id AS source_connection_id,fc.paused AS source_account_paused
-    FROM processes p JOIN buildings b ON b.id=p.building_id AND b.user_id=p.user_id
-    LEFT JOIN fenix_connections fc ON fc.id=p.source_connection_id
-    LEFT JOIN process_histories h ON h.user_id=p.user_id AND h.process_id=p.id
-    LEFT JOIN renewal_dispositions d ON d.process_id=p.id
-    WHERE p.user_id IN (${sqlMarks(sourceUserIds.length)}) AND ${ACTIVE_BUILDING_SQL} AND p.id LIKE 'technicalproject:%' AND (lower(p.type) LIKE '%avcb%' OR lower(p.type) LIKE '%clcb%')`)
-    .all(...sourceUserIds) as Array<{ id:string; building_id:string; protocol:string; type:string; status:string; stage:string; payload:string; building_reference:string; municipality:string; timeline_json:string|null; disposition:string|null; source_account_name:string|null; source_connection_id:string|null; source_account_paused:number|null }>;
-  const bahiaDateParts = (date: Date) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bahia', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date).map((part) => [part.type, part.value]));
-  const todayParts = bahiaDateParts(new Date());
-  const thisMonth = Number(todayParts.year) * 12 + Number(todayParts.month) - 1;
-  const todayOrdinal = Date.UTC(Number(todayParts.year), Number(todayParts.month) - 1, Number(todayParts.day)) / 86_400_000;
-  const byProtocol = new Map<string, any>();
-  for (const row of rows) {
-    let timeline: Array<{ label?: string; date?: string }> = [];
-    try { const parsed = JSON.parse(row.timeline_json || '[]'); if (Array.isArray(parsed)) timeline = parsed; } catch { /* history is optional */ }
-    const homologation = timeline.filter((event) => /homologad|aprovad|certificad/i.test(event.label || '') && event.date && Number.isFinite(Date.parse(event.date)))
-      .sort((a,b) => Date.parse(b.date!) - Date.parse(a.date!))[0];
-    if (!homologation) continue;
-    const approvedAt = new Date(homologation.date!);
-    const approvedParts = bahiaDateParts(approvedAt);
-    const approvedDay = Number(approvedParts.day);
-    const renewal = new Date(Date.UTC(Number(approvedParts.year) + 1, Number(approvedParts.month) - 1, approvedDay, 15));
-    if (renewal.getUTCDate() !== approvedDay) renewal.setUTCDate(0);
-    const renewalParts = bahiaDateParts(renewal);
-    const monthDelta = Number(renewalParts.year) * 12 + Number(renewalParts.month) - 1 - thisMonth;
-    const renewalOrdinal = Date.UTC(Number(renewalParts.year), Number(renewalParts.month) - 1, Number(renewalParts.day)) / 86_400_000;
-    const daysUntilRenewal = renewalOrdinal - todayOrdinal;
-    if (archivedView ? !row.disposition : Boolean(row.disposition) || monthDelta > windowMonths || (daysUntilRenewal < 0 && -daysUntilRenewal > overdueLimitDays)) continue;
-    const key = `${row.building_id}:${row.protocol || row.id}`;
-    const existing = byProtocol.get(key);
-    if (existing && Date.parse(existing.homologatedAt) >= approvedAt.getTime()) continue;
-    byProtocol.set(key, {
-      id: row.id, buildingId: row.building_id, buildingReference: row.building_reference,
-      sourceAccountName: row.source_account_name,
-      sourceConnectionId: row.source_connection_id,
-      sourceAccountPaused: Boolean(row.source_account_paused),
-      municipality: row.municipality, protocol: row.protocol, type: row.type,
-      status: row.status, stage: row.stage, homologatedAt: approvedAt.toISOString(), renewalAt: renewal.toISOString(),
-      monthsUntilRenewal: monthDelta, daysUntilRenewal,
-      severity: daysUntilRenewal < 0 ? 'overdue' : monthDelta <= 0 ? 'urgent' : monthDelta === 1 ? 'attention' : 'normal',
-      urgency: monthDelta <= 0 ? 'current' : monthDelta === 1 ? 'next' : monthDelta === 2 ? 'upcoming' : 'later', disposition: row.disposition
-    });
-  }
-  return res.json({ windowMonths, overdueLimitDays, renewals: [...byProtocol.values()].sort((a,b) => Date.parse(a.renewalAt)-Date.parse(b.renewalAt)) });
-});
+app.use('/api', renewalsRouter);
 
 app.put('/api/renewals/:id/disposition', (req, res) => {
   const user = res.locals.user;
