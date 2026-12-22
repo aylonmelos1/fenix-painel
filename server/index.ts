@@ -4648,29 +4648,33 @@ app.use(errorHandler);
 
 const server = app.listen(port, '127.0.0.1', () => logger.info(`Fênix Painel disponível localmente na porta ${port}`));
 async function runDueSyncs() {
-  const activeAfter = new Date().toISOString();
-  const users = db.prepare(`SELECT DISTINCT u.id, u.last_sync FROM users u JOIN sessions s ON s.user_id = u.id AND s.expires_at > ?
-    WHERE u.demo = 0 AND u.session_ciphertext IS NOT NULL`).all(activeAfter) as { id: string; last_sync: string | null }[];
-  for (const { id, last_sync } of users) {
+  const users = db.prepare(`SELECT u.id, u.last_sync,
+      (SELECT max(started_at) FROM sync_runs r WHERE r.user_id = u.id) AS last_attempt
+    FROM users u
+    WHERE u.demo = 0 AND u.session_ciphertext IS NOT NULL AND u.fenix_session_expired = 0
+      AND u.id NOT LIKE 'fenix-linked:%'`).all() as { id: string; last_sync: string | null; last_attempt: string | null }[];
+  for (const { id, last_sync, last_attempt } of users) {
     const intervalMinutes = userPreferences(id).sync_interval_minutes;
     const processCount = (db.prepare("SELECT COUNT(*) AS count FROM processes WHERE user_id=? AND id LIKE 'technicalproject:%'").get(id) as { count: number }).count;
     const historyCount = (db.prepare("SELECT COUNT(*) AS count FROM process_histories WHERE user_id=?").get(id) as { count: number }).count;
     const historyState = db.prepare('SELECT status FROM history_refresh_state WHERE user_id=?').get(id) as { status: string } | undefined;
-    const lastSyncTime = Date.parse(last_sync || '');
-    const syncDue = intervalMinutes > 0 && (!Number.isFinite(lastSyncTime) || Date.now() - lastSyncTime >= intervalMinutes * 60_000);
+    const lastSyncTime = Math.max(Date.parse(last_sync || '') || 0, Date.parse(last_attempt || '') || 0);
+    const syncDue = intervalMinutes > 0 && Date.now() - lastSyncTime >= intervalMinutes * 60_000;
     if (syncDue) await executeSync(id, 'automatic');
     else if (intervalMinutes > 0 && processCount > 0 && (historyCount === 0 || ['partial', 'interrupted', 'error'].includes(historyState?.status || '')) && !historyRefreshInProgress.has(id)) scheduleHistoryRefresh(id);
   }
-  const linked = db.prepare(`SELECT c.id,c.data_user_id,c.owner_user_id,u.last_sync,
-      (SELECT count(*) FROM fenix_connection_buildings b WHERE b.connection_id=c.id AND b.selected=1) AS selected_count
+  const linked = db.prepare(`SELECT c.id,c.data_user_id,c.owner_user_id,c.status,c.updated_at,u.last_sync,
+      (SELECT count(*) FROM fenix_connection_buildings b WHERE b.connection_id=c.id AND b.selected=1) AS selected_count,
+      (SELECT max(started_at) FROM sync_runs r WHERE r.user_id = c.data_user_id) AS last_attempt
     FROM fenix_connections c JOIN users owner ON owner.id=c.owner_user_id
     JOIN users u ON u.id=c.data_user_id
-    WHERE owner.demo=0 AND c.paused=0 AND c.status<>'reauth_required' AND u.session_ciphertext IS NOT NULL
-      AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=owner.id AND s.expires_at > ?)`).all(activeAfter) as Array<{ id: string; data_user_id: string; owner_user_id: string; last_sync: string | null; selected_count: number }>;
+    WHERE owner.demo=0 AND c.paused=0 AND c.status<>'reauth_required' AND u.session_ciphertext IS NOT NULL`).all() as Array<{ id: string; data_user_id: string; owner_user_id: string; status: string; updated_at: string; last_sync: string | null; selected_count: number; last_attempt: string | null }>;
   for (const connection of linked) {
     const intervalMinutes = userPreferences(connection.owner_user_id).sync_interval_minutes;
-    const lastSyncTime = Date.parse(connection.last_sync || '');
-    if (intervalMinutes > 0 && (!Number.isFinite(lastSyncTime) || Date.now() - lastSyncTime >= intervalMinutes * 60_000)) await executeSync(connection.data_user_id, 'automatic');
+    const attemptTime = Date.parse(connection.last_attempt || '') || 0;
+    const reauthenticatedAfterAttempt = connection.status === 'active' && (Date.parse(connection.updated_at || '') || 0) > attemptTime && attemptTime > (Date.parse(connection.last_sync || '') || 0);
+    const lastSyncTime = Math.max(Date.parse(connection.last_sync || '') || 0, reauthenticatedAfterAttempt ? 0 : attemptTime);
+    if (intervalMinutes > 0 && Date.now() - lastSyncTime >= intervalMinutes * 60_000) await executeSync(connection.data_user_id, 'automatic');
     else if (connection.selected_count) {
       const processCount = (db.prepare("SELECT COUNT(*) AS count FROM processes WHERE user_id=? AND id LIKE 'technicalproject:%'").get(connection.data_user_id) as { count: number }).count;
       const historyCount = (db.prepare('SELECT COUNT(*) AS count FROM process_histories WHERE user_id=?').get(connection.data_user_id) as { count: number }).count;
