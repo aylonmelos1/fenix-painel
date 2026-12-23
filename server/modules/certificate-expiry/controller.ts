@@ -13,7 +13,7 @@ export function createRouter(service: CertificateExpiryService) {
     };
 
   router.get('/settings/certificate-expiry', handle((_req, res) => {
-    res.json({ settings: service.getSettings() });
+    res.json({ settings: service.getSettings(), lastCheck: service.getLastCheck() });
   }));
 
   router.put('/settings/certificate-expiry', handle((req, res) => {

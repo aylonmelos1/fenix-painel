@@ -850,6 +850,7 @@
       "status": 200,
       "contentType": "application/json; charset=utf-8",
       "keys": {
+        "lastCheck": "null",
         "settings": "object"
       }
     }

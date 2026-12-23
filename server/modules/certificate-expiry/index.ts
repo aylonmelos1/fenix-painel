@@ -22,6 +22,7 @@ export const certificateExpiryService = createService(createRepository(db), {
     return Array.isArray(customer) ? { id: Number(customer[0]) || null, name: typeof customer[1] === 'string' ? customer[1] : null } : null;
   },
   warn: (message, meta) => logger.warn(message, meta),
+  info: (message, meta) => logger.info(message, meta),
   send: (url, payload, idempotencyKey) => deliverWebhook(url, payload, isProductionEnv(), idempotencyKey),
   validateUrl: (url) => validateWebhookUrl(url, isProductionEnv()),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
