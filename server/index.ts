@@ -13,6 +13,7 @@ import { Logger } from 'tslog';
 import { countProcessDocuments, deduplicateProcesses, summarizeProcesses, toDashboardProcess } from './dashboard.js';
 import { db } from './core/db.js';
 import { createBuildingsRouter } from './modules/buildings/index.js';
+import { createBuildingDetailService } from './modules/buildings/detail-service.js';
 import { seal, sealBuffer, unseal, unsealBuffer } from './core/crypto.js';
 import { addSession, clearUserFenixSessionExpired, deleteSession, deleteSetting, getSetting, getUserFenixSession, markUserFenixSessionExpired, refreshSession, resolveSession, setSetting, SESSION_TTL_MS } from './store.js';
 import { addProcessDocumentsToWebhook, computeFenixProcessActions, downloadFenixProtocolReport, FenixError, fenixClientForUser, fenixWriteRegraOf, findFenixTechnicalProjectIdByNumber, getFenixEdificationProfile, getFenixRequestCertificate, getFenixRequestDaeUrl, getFenixRequestNotification, getFenixSapMigrationDetail, getFenixRemanejamentoDetail, getTechnicalProjectBuildingProfile, getTechnicalProjectCertificate, getTechnicalProjectCertificateInfo, getTechnicalProjectDaes, getTechnicalProjectDaePdf, getTechnicalProjectDaeUrl, getTechnicalProjectNotification, getTechnicalProjectProtocolReceipt, getTechnicalProjectProtocolReceiptInfo, inspectFenixSessionCookie, refreshTechnicalProjectDetails, HCAPTCHA_SITE_KEY, listFenixEdificationsForJar, listFenixEdificationsForUser, listFenixRequesterRequests, listFenixSapMigrations, listFenixRemanejamentos, listFenixSurveys, resolveGerarSolicitacaoTipoId, verifyFenixRequesterIdentity, loginFenix, lookupFenixCnae, newSessionId, saveCookieJar, submitFenixTechnicalProject, syncFenixUser, verifyFenixTechnicalProjectSubmission, type FenixBuildingOption, type FenixProcessAction, type FenixProcessMeta } from './fenix.js';
@@ -3195,149 +3196,27 @@ app.post('/api/notifications/:id/read', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/buildings/:id', async (req, res) => {
-  const building = ownedBuilding(res.locals.user.id, String(req.params.id || ''));
-  if (!building) return res.status(404).json({ error: 'Edificação não encontrada.' });
-  const storedProcesses = db.prepare(`SELECT p.* FROM processes p WHERE p.building_id=? AND p.user_id=? ORDER BY p.updated_at DESC`).all(building.id, building.data_user_id) as any[];
-  const processes = deduplicateProcesses(storedProcesses);
-  const notifiedProtocols = new Set(storedProcesses.filter((item) => item.id.startsWith('request:') && /notificad/i.test(`${item.status} ${item.stage}`)).map((item) => item.protocol));
-  let officialProfile: Awaited<ReturnType<typeof getFenixEdificationProfile>> | null = null;
-  let projectProfile: Awaited<ReturnType<typeof getTechnicalProjectBuildingProfile>> | null = null;
-  if (!res.locals.user.demo) {
-    try { officialProfile = await getFenixEdificationProfile(building.data_user_id, building.remote_id || building.id); }
-    catch (error) { logger.info('Cadastro detalhado da edificação indisponível', { status: error instanceof FenixError ? error.status : undefined }); }
-    const relatedProject = processes.find((item) => item.id.startsWith('technicalproject:') && /\bacp\b/i.test(item.type)) || processes.find((item) => item.id.startsWith('technicalproject:'));
-    if (relatedProject) {
-      try { projectProfile = await getTechnicalProjectBuildingProfile(building.data_user_id, relatedProject.remote_id || relatedProject.id.slice('technicalproject:'.length)); }
-      catch (error) { logger.info('Dados técnicos complementares indisponíveis', { status: error instanceof FenixError ? error.status : undefined }); }
-    }
-  }
-  const parsed = processes.map((item) => {
-    let payload: any = {};
-    try { payload = JSON.parse(item.payload); } catch { /* payload is optional */ }
-    const rawDocs = payload.documents || payload.documentos || payload.files || payload.anexos || [];
-    const documents: Array<{ id: string; name: string; type: string; date?: string; available: boolean; source?: 'fenix'; processId?: string; kind?: 'certificate' | 'protocol' | 'dae' | 'notification'; daeId?: string; status?: string; availabilityMessage?: string }> = (Array.isArray(rawDocs) ? rawDocs : []).map((doc: any, index: number) => typeof doc === 'string'
-      ? { id: `${item.id}-doc-${index}`, name: doc, type: 'Documento do processo', date: item.updated_at, available: false, status: res.locals.user.demo ? 'demo' : 'metadata_only', availabilityMessage: res.locals.user.demo ? 'Arquivo ilustrativo; a demonstração não contém o PDF.' : 'O Fênix informou o anexo, mas não forneceu uma rota de download validada.' }
-      : { id: String(doc.id || `${item.id}-doc-${index}`), name: String(doc.name || doc.nome || doc.filename || 'Documento'), type: String(doc.tipo || doc.type || 'Anexo'), date: String(doc.created_at || doc.data || item.updated_at), available: Boolean(!res.locals.user.demo && (doc.download_url || doc.url)), status: res.locals.user.demo ? 'demo' : 'metadata_only', availabilityMessage: res.locals.user.demo ? 'Arquivo ilustrativo; a demonstração não contém o PDF.' : 'O Fênix informou o anexo, mas o painel ainda não possui uma rota de download validada para ele.' });
-    const notificationAvailable = !res.locals.user.demo && (item.id.startsWith('request:') || item.id.startsWith('technicalproject:')) && (/notificad/i.test(`${item.status} ${item.stage}`) || (item.id.startsWith('technicalproject:') && notifiedProtocols.has(item.protocol)));
-    if (notificationAvailable) documents.push({
-      id: `${item.id}-notification`, name: 'Notificação oficial', type: 'Notificação · Fênix',
-      date: item.updated_at, available: true, source: 'fenix', processId: item.id, kind: 'notification'
-    });
-    const timeline = Array.isArray(payload.timeline) ? payload.timeline : [];
-    return { id: item.id, remoteId: item.remote_id || item.id.slice(item.id.indexOf(':') + 1), protocol: item.protocol, type: item.type, status: item.status, stage: item.stage, notifiedBy: item.notified_by || '', updatedAt: item.updated_at, documents, timeline, raw: payload };
-  });
-  const enriched = await Promise.all(parsed.map(async (item) => {
-    if (res.locals.user.demo || !item.id.startsWith('technicalproject:')) return item;
-    let result = item;
-    if (!item.timeline.length) {
-      const timeline = storedTechnicalTimeline(building.data_user_id, item.id);
-      if (timeline.length) result = { ...result, timeline };
-    }
-    try {
-      const daes = await getTechnicalProjectDaes(building.data_user_id, item.remoteId);
-      if (daes.length) result = { ...result, documents: [...result.documents, ...daes.map((dae) => ({
-        id: `${item.id}-dae-${dae.id}`, name: dae.type, type: 'Documento de arrecadação (DAE) · Fênix',
-        date: dae.paymentDate || dae.dueDate, available: dae.available, source: 'fenix' as const,
-        processId: item.id, kind: 'dae' as const, daeId: dae.id, status: dae.status,
-        availabilityMessage: dae.available ? undefined : 'A emissão deste DAE exige uma etapa manual no portal da SEFAZ-BA.'
-      }))] };
-    } catch (error) {
-      logger.info('Metadados de DAE indisponíveis', { status: error instanceof FenixError ? error.status : undefined });
-      const missing = error instanceof FenixError && error.status === 404;
-      const unauthorized = error instanceof FenixError && error.status === 401;
-      if (unauthorized) {
-        if (building.source_connection_id) db.prepare("UPDATE fenix_connections SET status='reauth_required',updated_at=? WHERE id=?").run(new Date().toISOString(), building.source_connection_id);
-        else markUserFenixSessionExpired(building.data_user_id, 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.');
-      }
-      result = { ...result, documents: [...result.documents, {
-        id: `${item.id}-dae-metadata`, name: 'Metadados de DAE', type: 'Documento de arrecadação · Fênix',
-        date: item.updatedAt, available: false, source: 'fenix' as const, processId: item.id,
-        kind: 'dae' as const, status: missing ? 'metadata_missing' : 'metadata_error',
-        availabilityMessage: missing ? 'O Fênix não retornou DAE para este processo.' : unauthorized ? 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.' : 'Falha ao consultar os metadados do DAE. Tente consultar novamente.'
-      }] };
-    }
-    try {
-      const protocolReceipt = await getTechnicalProjectProtocolReceiptInfo(building.data_user_id, item.remoteId);
-      if (protocolReceipt) result = { ...result, documents: [...result.documents, {
-        id: `${item.id}-protocol-receipt`, name: protocolReceipt.filename, type: 'Comprovante de protocolo · Fênix',
-        date: item.updatedAt, available: true, source: 'fenix' as const, processId: item.id, kind: 'protocol' as const
-      }] };
-    } catch (error) {
-      logger.info('Comprovante de protocolo oficial indisponível', { status: error instanceof FenixError ? error.status : undefined });
-      const missing = error instanceof FenixError && error.status === 404;
-      const unauthorized = error instanceof FenixError && error.status === 401;
-      if (unauthorized) {
-        if (building.source_connection_id) db.prepare("UPDATE fenix_connections SET status='reauth_required',updated_at=? WHERE id=?").run(new Date().toISOString(), building.source_connection_id);
-        else markUserFenixSessionExpired(building.data_user_id, 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.');
-      }
-      result = { ...result, documents: [...result.documents, {
-        id: `${item.id}-protocol-metadata`, name: 'Comprovante de protocolo', type: 'Documento oficial · Fênix',
-        date: item.updatedAt, available: false, source: 'fenix' as const, processId: item.id,
-        kind: 'protocol' as const, status: missing ? 'metadata_missing' : 'metadata_error',
-        availabilityMessage: missing ? 'O Fênix não disponibilizou comprovante para este processo.' : unauthorized ? 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.' : 'Falha ao consultar o comprovante. Tente consultar novamente.'
-      }] };
-    }
-    return result;
-  }));
-  const projectByCertificate = new Map<string, any>();
-  for (const candidate of processes.filter(isApprovedProcess)) {
-    const project = candidate.id.startsWith('technicalproject:') ? candidate : processes.find((item) =>
-      item.id.startsWith('technicalproject:') && item.protocol === candidate.protocol);
-    if (project) projectByCertificate.set(project.id, project);
-  }
-  const certificateEntries = await Promise.all([...projectByCertificate.values()].map(async (project) => {
-    try {
-      const certificate = await getTechnicalProjectCertificateInfo(building.data_user_id, project.remote_id || project.id.slice('technicalproject:'.length));
-      return certificate ? { processId: project.id, certificate } : null;
-    } catch (error) {
-      logger.info('Certificado oficial indisponível', { status: error instanceof FenixError ? error.status : undefined });
-      const missing = error instanceof FenixError && error.status === 404;
-      const unauthorized = error instanceof FenixError && error.status === 401;
-      if (unauthorized) {
-        if (building.source_connection_id) db.prepare("UPDATE fenix_connections SET status='reauth_required',updated_at=? WHERE id=?").run(new Date().toISOString(), building.source_connection_id);
-        else markUserFenixSessionExpired(building.data_user_id, 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.');
-      }
-      return { processId: project.id, certificate: null, issue: {
-        id: `${project.id}-certificate-metadata`, name: 'Certificado de aprovação', type: 'Documento oficial · Fênix',
-        available: false, source: 'fenix' as const, processId: project.id, kind: 'certificate' as const,
-        status: missing ? 'metadata_missing' : 'metadata_error',
-        availabilityMessage: missing ? 'O Fênix não retornou certificado para este processo.' : unauthorized ? 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.' : 'Falha ao consultar o certificado oficial. Tente consultar novamente.'
-      } };
-    }
-  }));
-  const certificateByProcess = new Map(certificateEntries.filter((entry: any) => entry?.certificate).map((entry: any) => [entry.processId, entry.certificate]));
-  const certificateIssues = new Map(certificateEntries.filter((entry: any) => entry?.issue).map((entry: any) => [entry.processId, entry.issue]));
-  const withCertificates = enriched.map((item) => {
-    const certificate = certificateByProcess.get(item.id);
-    const issue = certificateIssues.get(item.id);
-    const enrichedItem = certificate ? { ...item, documents: [...item.documents, { id: `${item.id}-certificate`, name: certificate.filename, type: 'Certificado de aprovação · Fênix', available: true, source: 'fenix' as const, processId: item.id, kind: 'certificate' as const }] }
-      : issue ? { ...item, documents: [...item.documents, issue] } : item;
-    const fenixActions = computeFenixProcessActions({
-      process: {
-        ...enrichedItem,
-        payload: enrichedItem.raw,
-        validUntil: projectProfile?.validUntil
-      },
-      buildingId: building.id
-    });
-    return { ...enrichedItem, fenixActions };
-  });
-  return res.json({ building: {
-    id: building.id, reference: building.reference, municipality: building.municipality, address: officialProfile?.address || projectProfile?.address || building.address,
-    sourceAccountName: building.source_account_name || null,
-    area: officialProfile?.totalArea || projectProfile?.totalArea || building.area,
-    floors: officialProfile?.floors || projectProfile?.floors || building.floors,
-    height: officialProfile?.height || projectProfile?.height || building.height,
-    technicalFacts: projectProfile?.technicalFacts || [],
-    use: officialProfile?.use || projectProfile?.use || '',
-    totalArea: officialProfile?.totalArea || projectProfile?.totalArea,
-    buildingArea: officialProfile?.buildingArea || projectProfile?.buildingArea,
-    areaToBeBuilt: officialProfile?.areaToBeBuilt || projectProfile?.areaToBeBuilt,
-    validUntil: projectProfile?.validUntil || ''
-  }, processes: withCertificates });
+const buildingDetailService = createBuildingDetailService({
+  ownedBuilding,
+  db,
+  deduplicateProcesses,
+  getFenixEdificationProfile,
+  getTechnicalProjectBuildingProfile,
+  logger,
+  FenixError,
+  storedTechnicalTimeline,
+  getTechnicalProjectDaes,
+  markUserFenixSessionExpired,
+  getTechnicalProjectProtocolReceiptInfo,
+  isApprovedProcess,
+  getTechnicalProjectCertificateInfo,
+  computeFenixProcessActions
 });
-
+app.get('/api/buildings/:id', async (req, res) => {
+  const result = await buildingDetailService.getBuildingDetail(res.locals.user, String(req.params.id || ''));
+  if (!result) return res.status(404).json({ error: 'Edificação não encontrada.' });
+  return res.json(result);
+});
 app.post('/api/buildings/:buildingId/history/refresh', async (req, res) => {
   const user = res.locals.user;
   if (user.demo) return res.status(400).json({ error: 'A atualização do histórico está disponível nas contas conectadas ao Fênix.' });
