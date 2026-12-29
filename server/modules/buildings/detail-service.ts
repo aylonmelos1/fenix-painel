@@ -1,6 +1,6 @@
 export function createBuildingDetailService(deps: Record<string, any>) {
   return {
-    async getBuildingDetail(user: any, buildingId: string) {
+    async getBuildingDetail(user: any, buildingId: string, options: { readOnly?: boolean } = {}) {
       
         const building = deps.ownedBuilding(user.id, String(buildingId || ''));
         if (!building) return null;
@@ -52,7 +52,7 @@ export function createBuildingDetailService(deps: Record<string, any>) {
             deps.logger.info('Metadados de DAE indisponíveis', { status: error instanceof deps.FenixError ? error.status : undefined });
             const missing = error instanceof deps.FenixError && error.status === 404;
             const unauthorized = error instanceof deps.FenixError && error.status === 401;
-            if (unauthorized) {
+            if (unauthorized && !options.readOnly) {
               if (building.source_connection_id) deps.db.prepare("UPDATE fenix_connections SET status='reauth_required',updated_at=? WHERE id=?").run(new Date().toISOString(), building.source_connection_id);
               else deps.markUserFenixSessionExpired(building.data_user_id, 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.');
             }
@@ -73,7 +73,7 @@ export function createBuildingDetailService(deps: Record<string, any>) {
             deps.logger.info('Comprovante de protocolo oficial indisponível', { status: error instanceof deps.FenixError ? error.status : undefined });
             const missing = error instanceof deps.FenixError && error.status === 404;
             const unauthorized = error instanceof deps.FenixError && error.status === 401;
-            if (unauthorized) {
+            if (unauthorized && !options.readOnly) {
               if (building.source_connection_id) deps.db.prepare("UPDATE fenix_connections SET status='reauth_required',updated_at=? WHERE id=?").run(new Date().toISOString(), building.source_connection_id);
               else deps.markUserFenixSessionExpired(building.data_user_id, 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.');
             }
@@ -100,7 +100,7 @@ export function createBuildingDetailService(deps: Record<string, any>) {
             deps.logger.info('Certificado oficial indisponível', { status: error instanceof deps.FenixError ? error.status : undefined });
             const missing = error instanceof deps.FenixError && error.status === 404;
             const unauthorized = error instanceof deps.FenixError && error.status === 401;
-            if (unauthorized) {
+            if (unauthorized && !options.readOnly) {
               if (building.source_connection_id) deps.db.prepare("UPDATE fenix_connections SET status='reauth_required',updated_at=? WHERE id=?").run(new Date().toISOString(), building.source_connection_id);
               else deps.markUserFenixSessionExpired(building.data_user_id, 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.');
             }

@@ -8,7 +8,7 @@ export type IntegrationReads = {
   user(userId: string): IntegrationUser | undefined;
   me(userId: string): unknown;
   buildings(user: IntegrationUser): Promise<unknown>;
-  buildingDetail(user: IntegrationUser, buildingId: string): Promise<unknown>;
+  buildingDetail(user: IntegrationUser, buildingId: string, options?: { readOnly?: boolean }): Promise<unknown>;
   requests(user: IntegrationUser): unknown;
   renewals(user: IntegrationUser): unknown;
   notifications(user: IntegrationUser): unknown;

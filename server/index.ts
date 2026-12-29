@@ -285,7 +285,7 @@ const AI_SYSTEM_INSTRUCTIONS = 'Você é o assistente do Fênix Painel, especial
 installHttpMiddleware(app);
 app.use('/api/integration/v1', createIntegrationApiRouter(painelIntegrationSecret(), db, {
   buildings: async (user) => ({ buildings: (await dashboardPayload(user as unknown as NonNullable<ReturnType<typeof resolveSession>>)).buildings }),
-  buildingDetail: (user, buildingId) => buildingDetailService.getBuildingDetail(user, buildingId),
+  buildingDetail: (user, buildingId, options) => buildingDetailService.getBuildingDetail(user, buildingId, options),
   requests: (user) => requestsService.listRequests(user.id, {}),
   renewals: (user) => renewalsService.listRenewals(user.id, false),
   notifications: (user) => notificationsService.listNotifications(user.id),

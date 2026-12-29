@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import { sessionGate } from '../../core/auth.js';
 import { createRouter, integrationSignature, type IntegrationReads } from './controller.js';
 import { createIntegrationReads } from './service.js';
+import { createBuildingDetailService } from '../buildings/detail-service.js';
 
 const secret = 'a'.repeat(64);
 
@@ -185,6 +186,85 @@ test('me never returns user name, email, or document fields', async () => {
   db.close();
 });
 
+
+test('all integration responses remove synthetic private fields and detail reads stay read-only', async () => {
+  const db = new Database(':memory:');
+  db.exec('CREATE TABLE users (id TEXT PRIMARY KEY, demo INTEGER NOT NULL, last_sync TEXT, name TEXT, email TEXT, cpf TEXT)');
+  db.exec('CREATE TABLE fenix_connections (id TEXT, owner_user_id TEXT, label TEXT, status TEXT, paused INTEGER, created_at TEXT)');
+  db.prepare('INSERT INTO users VALUES (?,?,?,?,?,?)').run('fenix:101', 0, '2026-12-29T10:00:00.000Z', 'Pessoa Sintética', 'privacy@example.invalid', '12345678900');
+  let detailOptions: { readOnly?: boolean } | undefined;
+  const privateFixture = {
+    contact: { email: 'privacy@example.invalid', cpf: '12345678900', cnpj: '12345678000199', phone: '+55 71 99999-0000' },
+    raw: { nested: { email: 'privacy@example.invalid' } },
+    payload: { cpf: '12345678900' },
+    ciphertext: 'synthetic-ciphertext'
+  };
+  const services = {
+    buildings: async () => ({ buildings: [privateFixture] }),
+    buildingDetail: async (_user: unknown, _id: string, options?: { readOnly?: boolean }) => {
+      detailOptions = options;
+      return { building: privateFixture, processes: [{ raw: privateFixture }] };
+    },
+    requests: () => ({ requests: [privateFixture] }),
+    renewals: () => ({ renewals: [privateFixture] }),
+    notifications: () => ({ notifications: [privateFixture] }),
+    syncStatus: () => ({ status: 'idle', details: privateFixture }),
+    log() {}
+  };
+  const reads = createIntegrationReads(db, services);
+  await withServer(async (base) => {
+    const paths = [
+      '/api/integration/v1/me',
+      '/api/integration/v1/buildings',
+      '/api/integration/v1/buildings/owned',
+      '/api/integration/v1/requests',
+      '/api/integration/v1/renewals',
+      '/api/integration/v1/notifications',
+      '/api/integration/v1/sync/status'
+    ];
+    for (const path of paths) {
+      const response = await requestWithHeaders(base, path, signedHeaders('101', path));
+      assert.equal(response.status, 200);
+      for (const marker of ['privacy@example.invalid', '12345678900', '12345678000199', '+55 71 99999-0000', 'synthetic-ciphertext']) {
+        assert.equal(response.body.includes(marker), false, path);
+      }
+      for (const key of ['"email"', '"cpf"', '"cnpj"', '"phone"', '"raw"', '"payload"', '"ciphertext"']) {
+        assert.equal(response.body.includes(key), false, path);
+      }
+    }
+  }, createRouter(secret, reads));
+  assert.deepEqual(detailOptions, { readOnly: true });
+  db.close();
+});
+
+test('read-only building detail does not update session state on upstream 401', async () => {
+  class SyntheticFenixError extends Error {
+    constructor(public status: number) { super('synthetic upstream failure'); }
+  }
+  const mutations: string[] = [];
+  const process = { id: 'technicalproject:7', remote_id: '7', protocol: 'P-7', type: 'ACP', status: '', stage: '', updated_at: '2026-12-29T10:00:00.000Z', payload: '{}' };
+  const service = createBuildingDetailService({
+    ownedBuilding: () => ({ id: 'building-1', data_user_id: 'fenix:101', remote_id: '1', reference: 'R-1', municipality: 'Salvador', source_connection_id: null }),
+    db: { prepare: (sql: string) => sql.startsWith('SELECT p.*')
+      ? { all: () => [process] }
+      : { run: () => { mutations.push(sql); } } },
+    deduplicateProcesses: (items: unknown[]) => items,
+    getFenixEdificationProfile: async () => null,
+    getTechnicalProjectBuildingProfile: async () => null,
+    logger: { info() {} },
+    FenixError: SyntheticFenixError,
+    storedTechnicalTimeline: () => [],
+    getTechnicalProjectDaes: async () => { throw new SyntheticFenixError(401); },
+    markUserFenixSessionExpired: () => { mutations.push('mark-expired'); },
+    getTechnicalProjectProtocolReceiptInfo: async () => { throw new SyntheticFenixError(401); },
+    isApprovedProcess: () => false,
+    getTechnicalProjectCertificateInfo: async () => null,
+    computeFenixProcessActions: () => []
+  });
+  const result = await service.getBuildingDetail({ id: 'fenix:101', demo: false }, 'building-1', { readOnly: true });
+  assert.ok(result);
+  assert.deepEqual(mutations, []);
+});
 
 test('global rate limit is shared across signed users', async () => {
   const reads = createReads();
