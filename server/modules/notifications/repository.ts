@@ -19,10 +19,10 @@ export function createRepository(db: Database.Database) {
     listNotifications(ownerUserId: string) {
       const userIds = dataUserIds(ownerUserId);
       const visibleNotification = `n.user_id IN (${sqlMarks(userIds.length)}) AND (n.building_id IS NULL OR (b.id IS NOT NULL AND ${ACTIVE_BUILDING_SQL}))`;
-      const notifications = db.prepare(`SELECT n.id,n.building_id AS buildingId,n.process_id AS processId,n.title,n.message,n.created_at AS createdAt,n.read_at AS readAt,fc.label AS sourceAccountName,fc.paused AS sourceAccountPaused
-        FROM notifications n LEFT JOIN fenix_connections fc ON fc.data_user_id=n.user_id
+      const notifications = db.prepare(`SELECT n.id,n.building_id AS buildingId,n.process_id AS processId,n.title,n.message,n.created_at AS createdAt,n.read_at AS readAt,fc.id AS sourceConnectionId,fc.label AS sourceAccountName,fc.paused AS sourceAccountPaused
+        FROM notifications n LEFT JOIN fenix_connections fc ON fc.data_user_id=n.user_id AND fc.owner_user_id=?
         LEFT JOIN buildings b ON b.id=n.building_id AND b.user_id=n.user_id
-        WHERE ${visibleNotification} ORDER BY n.id DESC LIMIT 50`).all(...userIds);
+        WHERE ${visibleNotification} ORDER BY n.id DESC LIMIT 50`).all(ownerUserId, ...userIds);
       const unreadCount = (db.prepare(`SELECT count(*) AS count FROM notifications n LEFT JOIN buildings b ON b.id=n.building_id AND b.user_id=n.user_id
         WHERE ${visibleNotification} AND n.read_at IS NULL`).get(...userIds) as { count: number }).count;
       return { notifications, unreadCount };
