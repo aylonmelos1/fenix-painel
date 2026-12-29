@@ -193,24 +193,38 @@ test('all integration responses remove synthetic private fields and detail reads
   db.exec('CREATE TABLE fenix_connections (id TEXT, owner_user_id TEXT, label TEXT, status TEXT, paused INTEGER, created_at TEXT)');
   db.exec('CREATE TABLE buildings (id TEXT, source_connection_id TEXT)');
   db.prepare('INSERT INTO users VALUES (?,?,?,?,?,?)').run('fenix:101', 0, '2026-12-29T10:00:00.000Z', 'Pessoa Sintética', 'privacy@example.invalid', '12345678900');
-  db.prepare('INSERT INTO fenix_connections VALUES (?,?,?,?,?,?)').run('connection-1', 'fenix:101', 'Conta sintética', 'reauth_required', 0, '2026-12-28T10:00:00.000Z');
+  db.prepare('INSERT INTO fenix_connections VALUES (?,?,?,?,?,?)').run('connection-1', 'fenix:101', 'Pessoa Privada Exemplo', 'reauth_required', 0, '2026-12-28T10:00:00.000Z');
+  db.prepare('INSERT INTO fenix_connections VALUES (?,?,?,?,?,?)').run('connection-2', 'fenix:101', 'Outra Pessoa Privada', 'active', 1, '2026-12-29T10:00:00.000Z');
   db.prepare('INSERT INTO buildings VALUES (?,?)').run('building-1', 'connection-1');
+  db.prepare('INSERT INTO buildings VALUES (?,?)').run('building-2', 'connection-2');
   let detailOptions: { readOnly?: boolean } | undefined;
   const privateFixture = {
     contact: { email: 'privacy@example.invalid', cpf: '12345678900', cnpj: '12345678000199', phone: '+55 71 99999-0000' },
     raw: { nested: { email: 'privacy@example.invalid' } },
     payload: { cpf: '12345678900' },
-    ciphertext: 'synthetic-ciphertext'
+    ciphertext: 'synthetic-ciphertext',
+    label: 'Pessoa Privada Exemplo',
+    sourceAccountName: 'Outra Pessoa Privada',
+    cookie: 'synthetic-cookie',
+    token: 'synthetic-token',
+    secret: 'synthetic-secret',
+    session_ciphertext: 'synthetic-session-ciphertext',
+    document_ciphertext: 'synthetic-document-ciphertext',
+    settings_ciphertext: 'synthetic-settings-ciphertext'
   };
+  const connectedFixtures = [
+    { ...privateFixture, sourceConnectionId: 'connection-1', sourceAccountPaused: false },
+    { ...privateFixture, sourceConnectionId: 'connection-2', sourceAccountPaused: true }
+  ];
   const services = {
-    buildings: async () => ({ buildings: [{ ...privateFixture, sourceConnectionId: 'connection-1' }] }),
-    buildingDetail: async (_user: unknown, _id: string, options?: { readOnly?: boolean }) => {
+    buildings: async () => ({ buildings: connectedFixtures }),
+    buildingDetail: async (_user: unknown, id: string, options?: { readOnly?: boolean }) => {
       detailOptions = options;
-      return { building: { ...privateFixture, id: 'building-1' }, processes: [{ raw: privateFixture }] };
+      return { building: { ...privateFixture, id }, processes: [{ raw: privateFixture }] };
     },
-    requests: () => ({ requests: [{ ...privateFixture, sourceConnectionId: 'connection-1' }] }),
-    renewals: () => ({ renewals: [{ ...privateFixture, sourceConnectionId: 'connection-1' }] }),
-    notifications: () => ({ notifications: [{ ...privateFixture, sourceConnectionId: 'connection-1' }] }),
+    requests: () => ({ requests: connectedFixtures }),
+    renewals: () => ({ renewals: connectedFixtures }),
+    notifications: () => ({ notifications: connectedFixtures }),
     syncStatus: () => ({ status: 'idle', details: privateFixture }),
     log() {}
   };
@@ -220,6 +234,7 @@ test('all integration responses remove synthetic private fields and detail reads
       '/api/integration/v1/me',
       '/api/integration/v1/buildings',
       '/api/integration/v1/buildings/building-1',
+      '/api/integration/v1/buildings/building-2',
       '/api/integration/v1/requests',
       '/api/integration/v1/renewals',
       '/api/integration/v1/notifications',
@@ -228,11 +243,20 @@ test('all integration responses remove synthetic private fields and detail reads
     for (const path of paths) {
       const response = await requestWithHeaders(base, path, signedHeaders('101', path));
       assert.equal(response.status, 200);
-      assert.match(response.body, /reauth_required/, path);
-      for (const marker of ['privacy@example.invalid', '12345678900', '12345678000199', '+55 71 99999-0000', 'synthetic-ciphertext']) {
+      if (path.endsWith('/buildings/building-1')) {
+        assert.match(response.body, /reauth_required/, path);
+        assert.match(response.body, /"sourceAccountPaused":false/, path);
+      } else if (path.endsWith('/buildings/building-2')) {
+        assert.match(response.body, /"sourceAccountStatus":"active"/, path);
+        assert.match(response.body, /"sourceAccountPaused":true/, path);
+      } else {
+        assert.match(response.body, /reauth_required/, path);
+        assert.match(response.body, /"(?:paused|sourceAccountPaused)":true/, path);
+      }
+      for (const marker of ['privacy@example.invalid', '12345678900', '12345678000199', '+55 71 99999-0000', 'synthetic-ciphertext', 'synthetic-cookie', 'synthetic-token', 'synthetic-secret', 'synthetic-session-ciphertext', 'synthetic-document-ciphertext', 'synthetic-settings-ciphertext', 'Pessoa Privada Exemplo', 'Outra Pessoa Privada']) {
         assert.equal(response.body.includes(marker), false, path);
       }
-      for (const key of ['"email"', '"cpf"', '"cnpj"', '"phone"', '"raw"', '"payload"', '"ciphertext"']) {
+      for (const key of ['"email"', '"cpf"', '"cnpj"', '"phone"', '"raw"', '"payload"', '"ciphertext"', '"cookie"', '"token"', '"secret"', '"session_ciphertext"', '"document_ciphertext"', '"settings_ciphertext"', '"label"']) {
         assert.equal(response.body.includes(key), false, path);
       }
     }

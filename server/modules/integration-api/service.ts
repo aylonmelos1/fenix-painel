@@ -12,14 +12,14 @@ export type IntegrationServices = {
   log(entry: { route: string; status: number; durationMs: number; userHash: string }): void;
 };
 
-const privateKeys = new Set(['email', 'cpf', 'cnpj', 'phone', 'telefone', 'celular', 'mobile', 'raw', 'payload', 'cookie', 'cookies', 'token', 'secret', 'ciphertext', 'encrypteddata']);
+const privateKeys = new Set(['email', 'cpf', 'cnpj', 'phone', 'telefone', 'celular', 'mobile', 'raw', 'payload', 'cookie', 'cookies', 'token', 'secret', 'ciphertext', 'encrypteddata', 'sessionciphertext', 'documentciphertext', 'settingsciphertext', 'label', 'sourceaccountname', 'accountname']);
 
 function redactPrivateData(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redactPrivateData);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => {
     const normalized = key.toLowerCase().replace(/[^a-z]/g, '');
-    return privateKeys.has(normalized) ? [] : [[key, redactPrivateData(item)]];
+    return privateKeys.has(normalized) || normalized.endsWith('ciphertext') ? [] : [[key, redactPrivateData(item)]];
   }));
 }
 
@@ -53,7 +53,6 @@ export function createIntegrationReads(db: Database.Database, services: Integrat
         userId,
         accounts: repository.watchedAccounts(userId).map((account) => ({
           id: account.id,
-          label: account.label,
           status: account.status,
           paused: Boolean(account.paused)
         })),
@@ -66,8 +65,11 @@ export function createIntegrationReads(db: Database.Database, services: Integrat
       if (!result) return null;
       const building = (result as { building?: Record<string, unknown> }).building;
       if (building && typeof building.id === 'string') {
-        const status = repository.buildingConnectionStatus(user.id, buildingId);
-        if (status) building.sourceAccountStatus = status;
+        const state = repository.buildingConnectionState(user.id, buildingId);
+        if (state) {
+          building.sourceAccountStatus = state.status;
+          building.sourceAccountPaused = Boolean(state.paused);
+        }
       }
       return withSync(user, result);
     },
@@ -79,7 +81,6 @@ export function createIntegrationReads(db: Database.Database, services: Integrat
       const syncStatus = status && typeof status === 'object' && !Array.isArray(status) ? status as Record<string, unknown> : { data: status };
       const linkedAccounts = repository.watchedAccounts(user.id).map((account) => ({
         id: account.id,
-        label: account.label,
         status: account.status,
         paused: Boolean(account.paused)
       }));
