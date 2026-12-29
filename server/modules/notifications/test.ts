@@ -58,6 +58,8 @@ test('notifications preserve account scope and selected-building visibility', ()
   assert.deepEqual(result.notifications.map((item: any) => item.title), ['Conta acompanhada', 'Conta principal']);
   assert.equal(result.unreadCount, 1);
   assert.equal((result.notifications[0] as any).sourceAccountName, 'Conta acompanhada');
+  assert.equal((result.notifications[0] as any).sourceConnectionId, 'connection-1');
+  assert.equal((result.notifications[0] as any).sourceAccountPaused, 0);
 });
 
 test('sync status preserves idle, history, running and error responses', async (t) => {

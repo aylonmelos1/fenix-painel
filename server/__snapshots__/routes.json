@@ -738,6 +738,83 @@
       }
     }
   },
+  "GET /api/integration/v1/buildings": {
+    "noSession": 404,
+    "session": {
+      "path": "/api/integration/v1/buildings",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/integration/v1/buildings/:id": {
+    "noSession": 404,
+    "session": {
+      "path": "/api/integration/v1/buildings/missing-id",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/integration/v1/me": {
+    "noSession": 404,
+    "session": {
+      "path": "/api/integration/v1/me",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/integration/v1/notifications": {
+    "noSession": 404,
+    "session": {
+      "path": "/api/integration/v1/notifications",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/integration/v1/renewals": {
+    "noSession": 404,
+    "session": {
+      "path": "/api/integration/v1/renewals",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/integration/v1/requests": {
+    "noSession": 404,
+    "session": {
+      "path": "/api/integration/v1/requests",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
+  "GET /api/integration/v1/sync/status": {
+    "noSession": 404,
+    "session": {
+      "path": "/api/integration/v1/sync/status",
+      "status": 404,
+      "contentType": "application/json; charset=utf-8",
+      "keys": {
+        "error": "string"
+      }
+    }
+  },
   "GET /api/notifications": {
     "noSession": 401,
     "session": {
