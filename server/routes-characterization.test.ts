@@ -8,6 +8,7 @@ import { assertMatchesSnapshot } from './test-support/snapshot.js';
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const snapshotDirectory = join(projectRoot, 'server/__snapshots__');
 const STREAMING_ROUTES = new Set(['POST /api/ai/chat', 'POST /api/drafts/ai-assistant/stream']);
+const INTEGRATION_TEST_SECRET = 'integration-test-secret-with-at-least-32-bytes';
 const EXPECTED_UPSTREAM_ORIGINS = new Set([FAKE_FENIX_ORIGIN, 'https://fenix.cbm.ba.gov.br']);
 const PRODUCTION_ONLY_ROUTES = new Set(['GET *']);
 
@@ -15,7 +16,7 @@ type Route = DiscoveredRoute;
 type Shape = { path: string; status: number; contentType: string | null; keys: Record<string, string> | string | null };
 
 async function discoverRoutes() {
-  const harness = await startServer({ prefix: 'fenix-inventory', production: true });
+  const harness = await startServer({ prefix: 'fenix-inventory', production: true, env: { PAINEL_INTEGRATION_SECRET: INTEGRATION_TEST_SECRET } });
   return harness.routes().finally(() => harness.stop());
 }
 
@@ -61,7 +62,7 @@ test('route inventory matches the committed snapshot', async () => {
 });
 
 test('every route keeps its status and response shape', { timeout: 300_000 }, async (t) => {
-  const harness: ServerHarness = await startServer({ prefix: 'fenix-routes' });
+  const harness: ServerHarness = await startServer({ prefix: 'fenix-routes', env: { PAINEL_INTEGRATION_SECRET: INTEGRATION_TEST_SECRET } });
   t.after(() => harness.stop());
   const routes = await discoverRoutes();
 

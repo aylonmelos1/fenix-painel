@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import {
   OFFICIAL_FENIX_ORIGIN,
+  painelIntegrationSecret,
   dataDirPath,
   fenixDetectionTarget,
   fenixFrontendVersionEnv,
@@ -43,6 +44,12 @@ test('defaults when nothing is configured', () => {
     assert.deepEqual(fenixUpstream(), { origin: OFFICIAL_FENIX_ORIGIN, proxyToken: '' });
     assert.deepEqual(fenixDetectionTarget(), { origin: OFFICIAL_FENIX_ORIGIN, proxyToken: '' });
   });
+});
+
+test('integration secret requires at least 32 bytes and is read on every call', () => {
+  withEnv({ PAINEL_INTEGRATION_SECRET: undefined }, () => assert.equal(painelIntegrationSecret(), undefined));
+  withEnv({ PAINEL_INTEGRATION_SECRET: 'short' }, () => assert.equal(painelIntegrationSecret(), undefined));
+  withEnv({ PAINEL_INTEGRATION_SECRET: 'x'.repeat(32) }, () => assert.equal(painelIntegrationSecret(), 'x'.repeat(32)));
 });
 
 test('values are read on every call', () => {
