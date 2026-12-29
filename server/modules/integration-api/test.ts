@@ -294,6 +294,35 @@ test('read-only building detail does not update session state on upstream 401', 
   assert.deepEqual(mutations, []);
 });
 
+test('read-only building detail does not POST after invalid certificate GET', async () => {
+  let allowPostFallback: boolean | undefined;
+  let postCalls = 0;
+  const process = { id: 'technicalproject:7', remote_id: '7', protocol: 'P-7', type: 'ACP', status: 'aprovado', stage: '', updated_at: '2026-12-29T10:00:00.000Z', payload: '{}' };
+  const service = createBuildingDetailService({
+    ownedBuilding: () => ({ id: 'building-1', data_user_id: 'fenix:101', remote_id: '1', reference: 'R-1', municipality: 'Salvador' }),
+    db: { prepare: (sql: string) => sql.startsWith('SELECT p.*') ? { all: () => [process] } : { run() {} } },
+    deduplicateProcesses: (items: unknown[]) => items,
+    getFenixEdificationProfile: async () => null,
+    getTechnicalProjectBuildingProfile: async () => null,
+    logger: { info() {} },
+    FenixError: class extends Error { constructor(public status: number) { super('synthetic invalid certificate response'); } },
+    storedTechnicalTimeline: () => [],
+    getTechnicalProjectDaes: async () => [],
+    getTechnicalProjectProtocolReceiptInfo: async () => null,
+    getTechnicalProjectCertificateInfo: async (_userId: string, _projectId: string, options: { allowPostFallback?: boolean }) => {
+      allowPostFallback = options.allowPostFallback;
+      if (options.allowPostFallback) postCalls += 1;
+      throw new Error('synthetic invalid GET certificate response');
+    },
+    isApprovedProcess: () => true,
+    computeFenixProcessActions: () => []
+  });
+  const result = await service.getBuildingDetail({ id: 'fenix:101', demo: false }, 'building-1', { readOnly: true });
+  assert.ok(result);
+  assert.equal(allowPostFallback, false);
+  assert.equal(postCalls, 0);
+});
+
 test('global rate limit is shared across signed users', async () => {
   const reads = createReads();
   reads.user = (userId) => ({ id: userId, demo: false, last_sync: null });

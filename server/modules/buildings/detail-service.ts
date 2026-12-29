@@ -94,7 +94,7 @@ export function createBuildingDetailService(deps: Record<string, any>) {
         }
         const certificateEntries = await Promise.all([...projectByCertificate.values()].map(async (project) => {
           try {
-            const certificate = await deps.getTechnicalProjectCertificateInfo(building.data_user_id, project.remote_id || project.id.slice('technicalproject:'.length));
+            const certificate = await deps.getTechnicalProjectCertificateInfo(building.data_user_id, project.remote_id || project.id.slice('technicalproject:'.length), { allowPostFallback: !options.readOnly });
             return certificate ? { processId: project.id, certificate } : null;
           } catch (error: any) {
             deps.logger.info('Certificado oficial indisponível', { status: error instanceof deps.FenixError ? error.status : undefined });

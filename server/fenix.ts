@@ -368,7 +368,7 @@ export async function getFenixEdificationClientData(userId: string, remoteBuildi
   return { proprietario: root?.proprietario, responsavel: root?.responsavel, sameAsOwner: root?.responsavel_uso_igual_prop };
 }
 
-export async function getFenixRequestCertificate(userId: string, requestId: string | number, projectIdForCache?: string) {
+export async function getFenixRequestCertificate(userId: string, requestId: string | number, projectIdForCache?: string, options: { allowPostFallback?: boolean } = {}) {
   const idNum = Number(requestId);
   if (!Number.isFinite(idNum) || idNum <= 0) throw new FenixError('Identificador de solicitação inválido.', 404);
   const client = await fenixClientForUser(userId);
@@ -387,7 +387,7 @@ export async function getFenixRequestCertificate(userId: string, requestId: stri
   }
 
   // 2. Se não obteve arquivo válido, tenta fallback oficial via POST /api/v1/request/download
-  if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+  if ((!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) && options.allowPostFallback !== false) {
     try {
       const fallbackResp = await client.post('/api/v1/request/download', {
         solicitacao_id: idNum,
@@ -418,10 +418,10 @@ export async function getFenixRequestCertificate(userId: string, requestId: stri
   return { ...info, content };
 }
 
-export async function getTechnicalProjectCertificate(userId: string, projectId: string) {
+export async function getTechnicalProjectCertificate(userId: string, projectId: string, options: { allowPostFallback?: boolean } = {}) {
   const detail = await technicalProjectDetails(userId, projectId);
   if (!detail.requestId) throw new FenixError('O projeto não possui uma solicitação atual para consultar o certificado.', 404);
-  return getFenixRequestCertificate(userId, detail.requestId, projectId);
+  return getFenixRequestCertificate(userId, detail.requestId, projectId, options);
 }
 
 export async function downloadFenixProtocolReport(userId: string, requestId: string | number) {
@@ -446,12 +446,12 @@ export async function downloadFenixProtocolReport(userId: string, requestId: str
   return { filename: safeFilename, size: content.length, content };
 }
 
-export async function getTechnicalProjectCertificateInfo(userId: string, projectId: string): Promise<TechnicalCertificateInfo | null> {
+export async function getTechnicalProjectCertificateInfo(userId: string, projectId: string, options: { allowPostFallback?: boolean } = {}): Promise<TechnicalCertificateInfo | null> {
   const cacheKey = `${userId}:${projectId}`;
   const cached = certificateInfoCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.info;
   try {
-    const { filename, size } = await getTechnicalProjectCertificate(userId, projectId);
+    const { filename, size } = await getTechnicalProjectCertificate(userId, projectId, options);
     return { filename, size };
   } catch (error) {
     if (error instanceof FenixError && error.status === 404) certificateInfoCache.set(cacheKey, { expiresAt: Date.now() + 2 * 60_000, info: null });
