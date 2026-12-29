@@ -80,8 +80,8 @@ function officialDate(value: unknown) {
 
 export function certificateType(...labels: Array<string | null | undefined>): 'AVCB' | 'CLCB' | null {
   const text = labels.filter(Boolean).join(' ').normalize('NFD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase('pt-BR');
-  const avcb = /(?:^|[^a-z0-9])avcb(?:[^a-z0-9]|$)/.test(text);
-  const clcb = /(?:^|[^a-z0-9])clcb(?:[^a-z0-9]|$)/.test(text);
+  const avcb = /(?:^|[^a-z0-9])(?:pts?)?avcb[a-z0-9]*(?=$|[^a-z0-9])/.test(text);
+  const clcb = /(?:^|[^a-z0-9])(?:pts?)?clcb[a-z0-9]*(?=$|[^a-z0-9])/.test(text);
   return avcb === clcb ? null : avcb ? 'AVCB' : 'CLCB';
 }
 
