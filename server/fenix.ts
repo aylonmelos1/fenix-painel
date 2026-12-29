@@ -368,25 +368,18 @@ export async function getFenixEdificationClientData(userId: string, remoteBuildi
   return { proprietario: root?.proprietario, responsavel: root?.responsavel, sameAsOwner: root?.responsavel_uso_igual_prop };
 }
 
-export async function getFenixRequestCertificate(userId: string, requestId: string | number, projectIdForCache?: string, options: { allowPostFallback?: boolean } = {}) {
+export async function getFenixCertificatePayload(client: any, requestId: string | number, options: { allowPostFallback?: boolean } = {}) {
   const idNum = Number(requestId);
-  if (!Number.isFinite(idNum) || idNum <= 0) throw new FenixError('Identificador de solicitação inválido.', 404);
-  const client = await fenixClientForUser(userId);
   let payload: any = null;
   let encoded = '';
   let providedName = '';
-
-  // 1. Tenta endpoint padrão de certificado de aprovação
   try {
     const response = await client.get(`/api/v1/solicitacoes/${encodeURIComponent(String(requestId))}/certificados/aprovacao`) as any;
     payload = response?.data ?? response;
     encoded = String(payload?.arquivo ?? '');
     providedName = String(payload?.nome || payload?.nome_arquivo || 'certificado-de-aprovacao.pdf');
   } catch {
-    // Falha no endpoint padrão de certificado; tenta fallback via /api/v1/request/download (Nuvem Vinho oficial)
   }
-
-  // 2. Se não obteve arquivo válido, tenta fallback oficial via POST /api/v1/request/download
   if ((!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) && options.allowPostFallback !== false) {
     try {
       const fallbackResp = await client.post('/api/v1/request/download', {
@@ -397,9 +390,16 @@ export async function getFenixRequestCertificate(userId: string, requestId: stri
       encoded = String(payload?.arquivo ?? '');
       providedName = String(payload?.nome_arquivo || payload?.nome || 'certificado-de-aprovacao.pdf');
     } catch {
-      // Rejeição nos dois
     }
   }
+  return { encoded, providedName };
+}
+
+export async function getFenixRequestCertificate(userId: string, requestId: string | number, projectIdForCache?: string, options: { allowPostFallback?: boolean } = {}) {
+  const idNum = Number(requestId);
+  if (!Number.isFinite(idNum) || idNum <= 0) throw new FenixError('Identificador de solicitação inválido.', 404);
+  const client = await fenixClientForUser(userId);
+  const { encoded, providedName } = await getFenixCertificatePayload(client, requestId, options);
 
   if (!encoded || encoded.length > 5_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
     throw new FenixError('O Fênix não retornou um arquivo de certificado válido.', 404);

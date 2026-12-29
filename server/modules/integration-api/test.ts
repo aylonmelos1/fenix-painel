@@ -8,6 +8,7 @@ import { sessionGate } from '../../core/auth.js';
 import { createRouter, integrationSignature, type IntegrationReads } from './controller.js';
 import { createIntegrationReads } from './service.js';
 import { createBuildingDetailService } from '../buildings/detail-service.js';
+import { getFenixCertificatePayload } from '../../fenix.js';
 
 const secret = 'a'.repeat(64);
 
@@ -320,6 +321,22 @@ test('read-only building detail does not POST after invalid certificate GET', as
   const result = await service.getBuildingDetail({ id: 'fenix:101', demo: false }, 'building-1', { readOnly: true });
   assert.ok(result);
   assert.equal(allowPostFallback, false);
+  assert.equal(postCalls, 0);
+});
+
+test('certificate GET failure or invalid response never calls POST in read-only mode', async () => {
+  let postCalls = 0;
+  const fixtures = [
+    { get: async () => { throw new Error('synthetic GET failure'); }, encoded: '' },
+    { get: async () => ({ data: { arquivo: 'not-a-valid-file' } }), encoded: 'not-a-valid-file' }
+  ];
+  for (const fixture of fixtures) {
+    const payload = await getFenixCertificatePayload({
+      get: fixture.get,
+      async post() { postCalls += 1; return { data: { arquivo: 'JVBERi0=' } }; }
+    }, '7', { allowPostFallback: false });
+    assert.equal(payload.encoded, fixture.encoded);
+  }
   assert.equal(postCalls, 0);
 });
 
