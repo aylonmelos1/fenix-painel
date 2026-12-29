@@ -191,7 +191,10 @@ test('all integration responses remove synthetic private fields and detail reads
   const db = new Database(':memory:');
   db.exec('CREATE TABLE users (id TEXT PRIMARY KEY, demo INTEGER NOT NULL, last_sync TEXT, name TEXT, email TEXT, cpf TEXT)');
   db.exec('CREATE TABLE fenix_connections (id TEXT, owner_user_id TEXT, label TEXT, status TEXT, paused INTEGER, created_at TEXT)');
+  db.exec('CREATE TABLE buildings (id TEXT, source_connection_id TEXT)');
   db.prepare('INSERT INTO users VALUES (?,?,?,?,?,?)').run('fenix:101', 0, '2026-12-29T10:00:00.000Z', 'Pessoa Sintética', 'privacy@example.invalid', '12345678900');
+  db.prepare('INSERT INTO fenix_connections VALUES (?,?,?,?,?,?)').run('connection-1', 'fenix:101', 'Conta sintética', 'reauth_required', 0, '2026-12-28T10:00:00.000Z');
+  db.prepare('INSERT INTO buildings VALUES (?,?)').run('building-1', 'connection-1');
   let detailOptions: { readOnly?: boolean } | undefined;
   const privateFixture = {
     contact: { email: 'privacy@example.invalid', cpf: '12345678900', cnpj: '12345678000199', phone: '+55 71 99999-0000' },
@@ -200,14 +203,14 @@ test('all integration responses remove synthetic private fields and detail reads
     ciphertext: 'synthetic-ciphertext'
   };
   const services = {
-    buildings: async () => ({ buildings: [privateFixture] }),
+    buildings: async () => ({ buildings: [{ ...privateFixture, sourceConnectionId: 'connection-1' }] }),
     buildingDetail: async (_user: unknown, _id: string, options?: { readOnly?: boolean }) => {
       detailOptions = options;
-      return { building: privateFixture, processes: [{ raw: privateFixture }] };
+      return { building: { ...privateFixture, id: 'building-1' }, processes: [{ raw: privateFixture }] };
     },
-    requests: () => ({ requests: [privateFixture] }),
-    renewals: () => ({ renewals: [privateFixture] }),
-    notifications: () => ({ notifications: [privateFixture] }),
+    requests: () => ({ requests: [{ ...privateFixture, sourceConnectionId: 'connection-1' }] }),
+    renewals: () => ({ renewals: [{ ...privateFixture, sourceConnectionId: 'connection-1' }] }),
+    notifications: () => ({ notifications: [{ ...privateFixture, sourceConnectionId: 'connection-1' }] }),
     syncStatus: () => ({ status: 'idle', details: privateFixture }),
     log() {}
   };
@@ -216,7 +219,7 @@ test('all integration responses remove synthetic private fields and detail reads
     const paths = [
       '/api/integration/v1/me',
       '/api/integration/v1/buildings',
-      '/api/integration/v1/buildings/owned',
+      '/api/integration/v1/buildings/building-1',
       '/api/integration/v1/requests',
       '/api/integration/v1/renewals',
       '/api/integration/v1/notifications',
@@ -225,6 +228,7 @@ test('all integration responses remove synthetic private fields and detail reads
     for (const path of paths) {
       const response = await requestWithHeaders(base, path, signedHeaders('101', path));
       assert.equal(response.status, 200);
+      assert.match(response.body, /reauth_required/, path);
       for (const marker of ['privacy@example.invalid', '12345678900', '12345678000199', '+55 71 99999-0000', 'synthetic-ciphertext']) {
         assert.equal(response.body.includes(marker), false, path);
       }
