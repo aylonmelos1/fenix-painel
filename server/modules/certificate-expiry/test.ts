@@ -119,8 +119,8 @@ test('daily checks log a count per account and local date, including zero, witho
   ]);
   assert.doesNotMatch(JSON.stringify(ctx.logs), /private-connection|Cliente Sigiloso|Rua Endereco Secreto|2027\/2/);
   assert.equal(ctx.digestState().length, 2);
-  assert.equal(ctx.repo.getLastCheck()!.localDate, '2027-05-01');
-  assert.equal(ctx.repo.getLastCheck()!.checkedAt, NOW.toISOString());
+  assert.equal(ctx.repo.getLastCheck('owner')!.localDate, '2027-05-01');
+  assert.equal(ctx.repo.getLastCheck('owner')!.checkedAt, NOW.toISOString());
 
   await ctx.service.tick(NOW);
   assert.equal(ctx.logs.length, 2);
@@ -128,8 +128,22 @@ test('daily checks log a count per account and local date, including zero, witho
   const nextDay = new Date('2027-05-02T12:00:00.000Z');
   await ctx.service.tick(nextDay);
   assert.equal(ctx.logs.length, 4);
-  assert.equal(ctx.repo.getLastCheck()!.localDate, '2027-05-02');
-  assert.equal(ctx.repo.getLastCheck()!.checkedAt, nextDay.toISOString());
+  assert.equal(ctx.repo.getLastCheck('owner')!.localDate, '2027-05-02');
+  assert.equal(ctx.repo.getLastCheck('owner')!.checkedAt, nextDay.toISOString());
+});
+
+test('last check is isolated by authenticated owner', () => {
+  const ctx = setup();
+  const iso = '2027-05-01T11:00:00.000Z';
+  ctx.db.prepare("INSERT INTO users (id,name,created_at) VALUES ('other-owner','Outra empresa',?)").run(iso);
+  ctx.db.prepare('INSERT INTO certificate_expiry_digests (owner_user_id,account_key,local_date,time_zone,created_at) VALUES (?,?,?,?,?)')
+    .run('owner', 'primary', '2027-05-01', 'America/Bahia', iso);
+  ctx.db.prepare('INSERT INTO certificate_expiry_digests (owner_user_id,account_key,local_date,time_zone,created_at) VALUES (?,?,?,?,?)')
+    .run('other-owner', 'primary', '2027-05-02', 'America/Bahia', '2027-05-02T11:00:00.000Z');
+
+  assert.equal(ctx.service.getLastCheck('owner')?.localDate, '2027-05-01');
+  assert.equal(ctx.service.getLastCheck('other-owner')?.localDate, '2027-05-02');
+  assert.equal(ctx.service.getLastCheck('missing-owner'), null);
 });
 
 test('threshold selection uses civil dates in America/Bahia', () => {

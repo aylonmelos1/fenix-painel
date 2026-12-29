@@ -64,7 +64,7 @@ export function createRepository(db: Database.Database) {
   return {
     getSettingsJson: () => readSetting(SETTINGS_KEY),
 
-    getLastCheck: () => db.prepare('SELECT local_date AS localDate, time_zone AS timeZone, created_at AS checkedAt FROM certificate_expiry_digests ORDER BY created_at DESC, id DESC LIMIT 1').get() as { localDate: string; timeZone: string; checkedAt: string } | undefined ?? null,
+    getLastCheck: (ownerUserId: string) => db.prepare('SELECT local_date AS localDate, time_zone AS timeZone, created_at AS checkedAt FROM certificate_expiry_digests WHERE owner_user_id=? ORDER BY created_at DESC, id DESC LIMIT 1').get(ownerUserId) as { localDate: string; timeZone: string; checkedAt: string } | undefined ?? null,
 
     saveSettingsJson(value: string) {
       db.prepare(`INSERT INTO settings(key, value_ciphertext, updated_at) VALUES (?, ?, ?)

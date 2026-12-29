@@ -305,7 +305,7 @@ export function createService(repo: CertificateExpiryRepository, deps: ServiceDe
   return {
     getSettings: () => settingsFromStored(repo.getSettingsJson()),
 
-    getLastCheck: () => repo.getLastCheck(),
+    getLastCheck: (ownerUserId: string) => repo.getLastCheck(ownerUserId),
 
     saveSettings(value: unknown) {
       const settings = parseSettings(value);
