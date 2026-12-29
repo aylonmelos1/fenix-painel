@@ -111,15 +111,19 @@ server/modules/<assunto>/
 
 Ordem, do mais simples ao mais arriscado:
 1. `settings` (feito: IA, renovações, filtros dos menus e preferências; webhook e Odoo ficam nos módulos deles)
-2. `notifications` + `push`
-3. `webhook`
-4. `auth` + `session`
-5. `connections`
-6. `odoo` + `documents`
-7. `drafts`
-8. `buildings` + `requests`
-9. `processes` (`fenix-action`, `create-edit-draft`, dae, certificado, protocolo)
-10. `ai`
+2. `notifications` (leituras de `/api/notifications` e `/api/sync/status`, sem push ou escrita)
+3. `requests`
+4. `renewals`
+5. `buildings`
+6. `integration-api` (funcionalidade após as quatro extrações de leitura)
+7. `push` e fluxos de escrita dos módulos (depois da integração)
+8. `webhook`
+9. `auth` + `session`
+10. `connections`
+11. `odoo` + `documents`
+12. `drafts`
+13. `processes` (`fenix-action`, `create-edit-draft`, dae, certificado, protocolo)
+14. `ai`
 
 No fim, `server/index.ts` fica com umas 30 linhas e `server/app.ts` só registra os módulos.
 

@@ -12,13 +12,18 @@ import OpenAI from 'openai';
 import { Logger } from 'tslog';
 import { countProcessDocuments, deduplicateProcesses, summarizeProcesses, toDashboardProcess } from './dashboard.js';
 import { db } from './core/db.js';
+import { createBuildingsRouter } from './modules/buildings/index.js';
+import { createBuildingDetailService } from './modules/buildings/detail-service.js';
 import { seal, sealBuffer, unseal, unsealBuffer } from './core/crypto.js';
 import { addSession, clearUserFenixSessionExpired, deleteSession, deleteSetting, getSetting, getUserFenixSession, markUserFenixSessionExpired, refreshSession, resolveSession, setSetting, SESSION_TTL_MS } from './store.js';
-import { addProcessDocumentsToWebhook, computeFenixProcessActions, downloadFenixProtocolReport, FenixError, fenixClientForUser, fenixWriteRegraOf, findFenixTechnicalProjectIdByNumber, getFenixEdificationProfile, getFenixRequestCertificate, getFenixRequestDaeUrl, getFenixRequestNotification, getFenixSapMigrationDetail, getFenixRemanejamentoDetail, getTechnicalProjectBuildingProfile, getTechnicalProjectCertificate, getTechnicalProjectCertificateInfo, getTechnicalProjectDaes, getTechnicalProjectDaePdf, getTechnicalProjectDaeUrl, getTechnicalProjectNotification, getTechnicalProjectProtocolReceipt, getTechnicalProjectProtocolReceiptInfo, inspectFenixSessionCookie, refreshTechnicalProjectDetails, getFenixRequestQueueState, HCAPTCHA_SITE_KEY, listFenixEdificationsForJar, listFenixEdificationsForUser, listFenixRequesterRequests, listFenixSapMigrations, listFenixRemanejamentos, listFenixSurveys, resolveGerarSolicitacaoTipoId, verifyFenixRequesterIdentity, loginFenix, lookupFenixCnae, newSessionId, saveCookieJar, submitFenixTechnicalProject, syncFenixUser, verifyFenixTechnicalProjectSubmission, type FenixBuildingOption, type FenixProcessAction, type FenixProcessMeta } from './fenix.js';
+import { addProcessDocumentsToWebhook, computeFenixProcessActions, downloadFenixProtocolReport, FenixError, fenixClientForUser, fenixWriteRegraOf, findFenixTechnicalProjectIdByNumber, getFenixEdificationProfile, getFenixRequestCertificate, getFenixRequestDaeUrl, getFenixRequestNotification, getFenixSapMigrationDetail, getFenixRemanejamentoDetail, getTechnicalProjectBuildingProfile, getTechnicalProjectCertificate, getTechnicalProjectCertificateInfo, getTechnicalProjectDaes, getTechnicalProjectDaePdf, getTechnicalProjectDaeUrl, getTechnicalProjectNotification, getTechnicalProjectProtocolReceipt, getTechnicalProjectProtocolReceiptInfo, inspectFenixSessionCookie, refreshTechnicalProjectDetails, HCAPTCHA_SITE_KEY, listFenixEdificationsForJar, listFenixEdificationsForUser, listFenixRequesterRequests, listFenixSapMigrations, listFenixRemanejamentos, listFenixSurveys, resolveGerarSolicitacaoTipoId, verifyFenixRequesterIdentity, loginFenix, lookupFenixCnae, newSessionId, saveCookieJar, submitFenixTechnicalProject, syncFenixUser, verifyFenixTechnicalProjectSubmission, type FenixBuildingOption, type FenixProcessAction, type FenixProcessMeta } from './fenix.js';
 import { acquireDraftSubmissionLock, deleteProjectDraft, getFenixDomains, getProjectDraft, isProjectEditDraft, listProjectDrafts, lookupCnpjAndIt14, runDraftAiAssistant, streamDraftAiAssistant, simulateProjectDraft, updateDraftSimulation, updateDraftSubmission, upsertProjectDraft, type ProjectDraftInput, type ProjectDraftMetadata, type DraftAiAssistantRequest } from './project-drafts.js';
 import { buildFenixTechnicalProjectUpdatePayload, isFenixRequestModifiedError, resolveFenixRequestEditAction, submitFenixTechnicalProjectUpdate, verifyFenixTechnicalProjectUpdate } from './fenix-project-edit.js';
 import { resolveFenixBuildingRemoteId, resolveFenixTechnicalProjectRemoteId } from './fenix-project-edit.js';
 import { processMenuFiltersFrom, settingsRouter, userPreferences } from './modules/settings/index.js';
+import { notificationsRouter } from './modules/notifications/index.js';
+import { requestsRouter } from './modules/requests/index.js';
+import { renewalsRouter } from './modules/renewals/index.js';
 import { certificateExpiryRouter } from './modules/certificate-expiry/index.js';
 import { startCertificateExpiryJob } from './jobs/certificate-expiry.js';
 import { startFenixVersionJob } from './jobs/fenix-version.js';
@@ -1686,7 +1691,7 @@ app.post('/api/drafts/ai-assistant/stream', draftAiRateLimiter, async (req, res)
 });
 
 app.get('/api/dashboard', async (_req, res) => res.json(await dashboardPayload(res.locals.user)));
-app.get('/api/buildings', async (_req, res) => res.json({ buildings: (await dashboardPayload(res.locals.user)).buildings }));
+app.use('/api', createBuildingsRouter(dashboardPayload));
 app.get('/api/fenix/list-filter-schema', (_req, res) => {
   // Esquema canônico dos filtros novos observados na captura viva
   // (/tmp/fenix-capture/rede-cdp.json). Somente painel local, sem rede.
@@ -1701,45 +1706,6 @@ app.get('/api/fenix/list-filter-schema', (_req, res) => {
     permissions: ['getSolicitacoesPermitidas', 'getRetificacoesPermitidas'],
     note: 'Filtros e permissões valem como elegibilidade local; a permissão oficial prevalece quando injetada, sem consulta com sessão real.',
   });
-});
-
-app.get('/api/requests', (req, res, next) => {
-  try {
-    const sourceUserIds = dataUserIds(res.locals.user.id);
-    const requests = db.prepare(`SELECT r.id,r.process_id,r.remote_id,r.remote_building_id,r.building_id,r.building_reference,r.municipality,
-        r.protocol,r.request_number,r.protocol_number,r.service_type,r.status,r.renewal,r.event,r.protocol_date,r.notification_number,r.acp_protocol,r.avcb_number,
-        r.dae_number,r.updated_at,r.source_connection_id,fc.label AS source_account_name,fc.paused AS source_account_paused
-      FROM fenix_account_requests r LEFT JOIN fenix_connections fc ON fc.id=r.source_connection_id
-      WHERE r.user_id IN (${sqlMarks(sourceUserIds.length)})
-      ORDER BY CASE WHEN r.protocol_date='' THEN r.updated_at ELSE r.protocol_date END DESC,r.updated_at DESC`).all(...sourceUserIds) as any[];
-    const mapped = requests.map((item) => ({
-      id: item.id, processId: item.process_id, remoteId: item.remote_id, remoteBuildingId: item.remote_building_id,
-      buildingId: item.building_id || null, buildingReference: item.building_reference, municipality: item.municipality,
-      protocol: item.protocol, requestNumber: item.request_number, protocolNumber: item.protocol_number,
-      serviceType: item.service_type, status: item.status, renewal: item.renewal, event: item.event,
-      protocolDate: item.protocol_date, notificationNumber: item.notification_number, acpProtocol: item.acp_protocol,
-      avcbNumber: item.avcb_number, daeNumber: item.dae_number, updatedAt: item.updated_at,
-      sourceConnectionId: item.source_connection_id, sourceAccountName: item.source_account_name || null,
-      sourceAccountPaused: Boolean(item.source_account_paused)
-    }));
-    // Filtros novos como elegibilidade local (snapshot, sem rede nem sessão real).
-    const query = req.query as Record<string, unknown>;
-    const hasFilter = ['tipoServico', 'serviceType', 'status', 'renovacao', 'evento', 'solicitacao', 'protocolo', 'municipio']
-      .some((key) => typeof query[key] === 'string' && String(query[key]).trim() !== '');
-    const filtered = hasFilter ? filterLocalRequestsByFenixFilters(mapped, {
-      tipoServico: typeof query.tipoServico === 'string' ? query.tipoServico : typeof query.serviceType === 'string' ? query.serviceType : null,
-      status: typeof query.status === 'string' ? query.status : null,
-      renovacao: typeof query.renovacao === 'string' ? query.renovacao : null,
-      evento: typeof query.evento === 'string' ? query.evento : null,
-      solicitacao: typeof query.solicitacao === 'string' ? query.solicitacao : null,
-      protocolo: typeof query.protocolo === 'string' ? query.protocolo : null,
-      municipio: typeof query.municipio === 'string' ? query.municipio : null,
-    }) : mapped;
-    return res.json({ requests: filtered });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Falha ao listar solicitações sincronizadas.';
-    return next(new HttpError(500, message));
-  }
 });
 
 const OFFICIAL_REQUEST_NUMBER_PATHS = ['n_solicitacao', 'n_solicitacao_format', 'numero_solicitacao', 'solicitacao_numero'];
@@ -3193,27 +3159,8 @@ app.post('/api/buildings/:buildingId/documents/:documentId/send', (req, res) => 
   }
   return res.status(409).json({ error: FENIX_UPLOAD_BLOCKED_MESSAGE, blocked: true, reason: 'contrato_sem_homologacao' });
 });
-app.get('/api/sync/status', (_req, res) => {
-  const userId = res.locals.user.id;
-  const requestQueue = getFenixRequestQueueState();
-  const lastSync = (db.prepare('SELECT last_sync FROM users WHERE id=?').get(userId) as { last_sync: string | null } | undefined)?.last_sync ?? null;
-  const latestSync = db.prepare('SELECT status,started_at,completed_at,message FROM sync_runs WHERE user_id=? ORDER BY id DESC LIMIT 1').get(userId) as { status: string; started_at: string; completed_at: string | null; message: string } | undefined;
-  const history = db.prepare('SELECT status,started_at,completed_at,total_count,processed_count,failed_count,message FROM history_refresh_state WHERE user_id=?').get(userId) as any;
-  if (latestSync?.status === 'running') return res.json({ status: 'running', startedAt: latestSync.started_at, lastSync, phase: 'sync', total: history?.total_count || 0, processed: history?.processed_count || 0, failed: history?.failed_count || 0, message: 'Sincronizando os dados do Fênix.', requestQueue });
-  if (latestSync?.status === 'error' && (!history?.completed_at || Date.parse(latestSync.completed_at || '') > Date.parse(history.completed_at))) return res.json({ status: 'error', startedAt: latestSync.started_at, completedAt: latestSync.completed_at, lastSync, phase: 'sync', total: 0, processed: 0, failed: 0, message: latestSync.message, requestQueue });
-  return res.json(history ? { status: history.status, startedAt: history.started_at, completedAt: history.completed_at, lastSync, phase: 'history', total: history.total_count, processed: history.processed_count, failed: history.failed_count, message: history.message, requestQueue } : { status: 'idle', startedAt: null, completedAt: null, lastSync, phase: null, total: 0, processed: 0, failed: 0, message: '', requestQueue });
-});
-app.get('/api/notifications', (_req, res) => {
-  const userIds = dataUserIds(res.locals.user.id);
-  const visibleNotification = `n.user_id IN (${sqlMarks(userIds.length)}) AND (n.building_id IS NULL OR (b.id IS NOT NULL AND ${ACTIVE_BUILDING_SQL}))`;
-  const notifications = db.prepare(`SELECT n.id,n.building_id AS buildingId,n.process_id AS processId,n.title,n.message,n.created_at AS createdAt,n.read_at AS readAt,fc.label AS sourceAccountName,fc.paused AS sourceAccountPaused
-    FROM notifications n LEFT JOIN fenix_connections fc ON fc.data_user_id=n.user_id
-    LEFT JOIN buildings b ON b.id=n.building_id AND b.user_id=n.user_id
-    WHERE ${visibleNotification} ORDER BY n.id DESC LIMIT 50`).all(...userIds);
-  const unreadCount = (db.prepare(`SELECT count(*) AS count FROM notifications n LEFT JOIN buildings b ON b.id=n.building_id AND b.user_id=n.user_id
-    WHERE ${visibleNotification} AND n.read_at IS NULL`).get(...userIds) as { count: number }).count;
-  res.json({ notifications, unreadCount });
-});
+app.use('/api', notificationsRouter);
+app.use('/api', requestsRouter);
 app.get('/api/push/config', (_req, res) => {
   if (res.locals.user.demo) return res.json({ enabled: false, publicKey: null, reason: 'demo' });
   const config = getWebPushConfig();
@@ -3249,149 +3196,27 @@ app.post('/api/notifications/:id/read', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/buildings/:id', async (req, res) => {
-  const building = ownedBuilding(res.locals.user.id, String(req.params.id || ''));
-  if (!building) return res.status(404).json({ error: 'Edificação não encontrada.' });
-  const storedProcesses = db.prepare(`SELECT p.* FROM processes p WHERE p.building_id=? AND p.user_id=? ORDER BY p.updated_at DESC`).all(building.id, building.data_user_id) as any[];
-  const processes = deduplicateProcesses(storedProcesses);
-  const notifiedProtocols = new Set(storedProcesses.filter((item) => item.id.startsWith('request:') && /notificad/i.test(`${item.status} ${item.stage}`)).map((item) => item.protocol));
-  let officialProfile: Awaited<ReturnType<typeof getFenixEdificationProfile>> | null = null;
-  let projectProfile: Awaited<ReturnType<typeof getTechnicalProjectBuildingProfile>> | null = null;
-  if (!res.locals.user.demo) {
-    try { officialProfile = await getFenixEdificationProfile(building.data_user_id, building.remote_id || building.id); }
-    catch (error) { logger.info('Cadastro detalhado da edificação indisponível', { status: error instanceof FenixError ? error.status : undefined }); }
-    const relatedProject = processes.find((item) => item.id.startsWith('technicalproject:') && /\bacp\b/i.test(item.type)) || processes.find((item) => item.id.startsWith('technicalproject:'));
-    if (relatedProject) {
-      try { projectProfile = await getTechnicalProjectBuildingProfile(building.data_user_id, relatedProject.remote_id || relatedProject.id.slice('technicalproject:'.length)); }
-      catch (error) { logger.info('Dados técnicos complementares indisponíveis', { status: error instanceof FenixError ? error.status : undefined }); }
-    }
-  }
-  const parsed = processes.map((item) => {
-    let payload: any = {};
-    try { payload = JSON.parse(item.payload); } catch { /* payload is optional */ }
-    const rawDocs = payload.documents || payload.documentos || payload.files || payload.anexos || [];
-    const documents: Array<{ id: string; name: string; type: string; date?: string; available: boolean; source?: 'fenix'; processId?: string; kind?: 'certificate' | 'protocol' | 'dae' | 'notification'; daeId?: string; status?: string; availabilityMessage?: string }> = (Array.isArray(rawDocs) ? rawDocs : []).map((doc: any, index: number) => typeof doc === 'string'
-      ? { id: `${item.id}-doc-${index}`, name: doc, type: 'Documento do processo', date: item.updated_at, available: false, status: res.locals.user.demo ? 'demo' : 'metadata_only', availabilityMessage: res.locals.user.demo ? 'Arquivo ilustrativo; a demonstração não contém o PDF.' : 'O Fênix informou o anexo, mas não forneceu uma rota de download validada.' }
-      : { id: String(doc.id || `${item.id}-doc-${index}`), name: String(doc.name || doc.nome || doc.filename || 'Documento'), type: String(doc.tipo || doc.type || 'Anexo'), date: String(doc.created_at || doc.data || item.updated_at), available: Boolean(!res.locals.user.demo && (doc.download_url || doc.url)), status: res.locals.user.demo ? 'demo' : 'metadata_only', availabilityMessage: res.locals.user.demo ? 'Arquivo ilustrativo; a demonstração não contém o PDF.' : 'O Fênix informou o anexo, mas o painel ainda não possui uma rota de download validada para ele.' });
-    const notificationAvailable = !res.locals.user.demo && (item.id.startsWith('request:') || item.id.startsWith('technicalproject:')) && (/notificad/i.test(`${item.status} ${item.stage}`) || (item.id.startsWith('technicalproject:') && notifiedProtocols.has(item.protocol)));
-    if (notificationAvailable) documents.push({
-      id: `${item.id}-notification`, name: 'Notificação oficial', type: 'Notificação · Fênix',
-      date: item.updated_at, available: true, source: 'fenix', processId: item.id, kind: 'notification'
-    });
-    const timeline = Array.isArray(payload.timeline) ? payload.timeline : [];
-    return { id: item.id, remoteId: item.remote_id || item.id.slice(item.id.indexOf(':') + 1), protocol: item.protocol, type: item.type, status: item.status, stage: item.stage, notifiedBy: item.notified_by || '', updatedAt: item.updated_at, documents, timeline, raw: payload };
-  });
-  const enriched = await Promise.all(parsed.map(async (item) => {
-    if (res.locals.user.demo || !item.id.startsWith('technicalproject:')) return item;
-    let result = item;
-    if (!item.timeline.length) {
-      const timeline = storedTechnicalTimeline(building.data_user_id, item.id);
-      if (timeline.length) result = { ...result, timeline };
-    }
-    try {
-      const daes = await getTechnicalProjectDaes(building.data_user_id, item.remoteId);
-      if (daes.length) result = { ...result, documents: [...result.documents, ...daes.map((dae) => ({
-        id: `${item.id}-dae-${dae.id}`, name: dae.type, type: 'Documento de arrecadação (DAE) · Fênix',
-        date: dae.paymentDate || dae.dueDate, available: dae.available, source: 'fenix' as const,
-        processId: item.id, kind: 'dae' as const, daeId: dae.id, status: dae.status,
-        availabilityMessage: dae.available ? undefined : 'A emissão deste DAE exige uma etapa manual no portal da SEFAZ-BA.'
-      }))] };
-    } catch (error) {
-      logger.info('Metadados de DAE indisponíveis', { status: error instanceof FenixError ? error.status : undefined });
-      const missing = error instanceof FenixError && error.status === 404;
-      const unauthorized = error instanceof FenixError && error.status === 401;
-      if (unauthorized) {
-        if (building.source_connection_id) db.prepare("UPDATE fenix_connections SET status='reauth_required',updated_at=? WHERE id=?").run(new Date().toISOString(), building.source_connection_id);
-        else markUserFenixSessionExpired(building.data_user_id, 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.');
-      }
-      result = { ...result, documents: [...result.documents, {
-        id: `${item.id}-dae-metadata`, name: 'Metadados de DAE', type: 'Documento de arrecadação · Fênix',
-        date: item.updatedAt, available: false, source: 'fenix' as const, processId: item.id,
-        kind: 'dae' as const, status: missing ? 'metadata_missing' : 'metadata_error',
-        availabilityMessage: missing ? 'O Fênix não retornou DAE para este processo.' : unauthorized ? 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.' : 'Falha ao consultar os metadados do DAE. Tente consultar novamente.'
-      }] };
-    }
-    try {
-      const protocolReceipt = await getTechnicalProjectProtocolReceiptInfo(building.data_user_id, item.remoteId);
-      if (protocolReceipt) result = { ...result, documents: [...result.documents, {
-        id: `${item.id}-protocol-receipt`, name: protocolReceipt.filename, type: 'Comprovante de protocolo · Fênix',
-        date: item.updatedAt, available: true, source: 'fenix' as const, processId: item.id, kind: 'protocol' as const
-      }] };
-    } catch (error) {
-      logger.info('Comprovante de protocolo oficial indisponível', { status: error instanceof FenixError ? error.status : undefined });
-      const missing = error instanceof FenixError && error.status === 404;
-      const unauthorized = error instanceof FenixError && error.status === 401;
-      if (unauthorized) {
-        if (building.source_connection_id) db.prepare("UPDATE fenix_connections SET status='reauth_required',updated_at=? WHERE id=?").run(new Date().toISOString(), building.source_connection_id);
-        else markUserFenixSessionExpired(building.data_user_id, 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.');
-      }
-      result = { ...result, documents: [...result.documents, {
-        id: `${item.id}-protocol-metadata`, name: 'Comprovante de protocolo', type: 'Documento oficial · Fênix',
-        date: item.updatedAt, available: false, source: 'fenix' as const, processId: item.id,
-        kind: 'protocol' as const, status: missing ? 'metadata_missing' : 'metadata_error',
-        availabilityMessage: missing ? 'O Fênix não disponibilizou comprovante para este processo.' : unauthorized ? 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.' : 'Falha ao consultar o comprovante. Tente consultar novamente.'
-      }] };
-    }
-    return result;
-  }));
-  const projectByCertificate = new Map<string, any>();
-  for (const candidate of processes.filter(isApprovedProcess)) {
-    const project = candidate.id.startsWith('technicalproject:') ? candidate : processes.find((item) =>
-      item.id.startsWith('technicalproject:') && item.protocol === candidate.protocol);
-    if (project) projectByCertificate.set(project.id, project);
-  }
-  const certificateEntries = await Promise.all([...projectByCertificate.values()].map(async (project) => {
-    try {
-      const certificate = await getTechnicalProjectCertificateInfo(building.data_user_id, project.remote_id || project.id.slice('technicalproject:'.length));
-      return certificate ? { processId: project.id, certificate } : null;
-    } catch (error) {
-      logger.info('Certificado oficial indisponível', { status: error instanceof FenixError ? error.status : undefined });
-      const missing = error instanceof FenixError && error.status === 404;
-      const unauthorized = error instanceof FenixError && error.status === 401;
-      if (unauthorized) {
-        if (building.source_connection_id) db.prepare("UPDATE fenix_connections SET status='reauth_required',updated_at=? WHERE id=?").run(new Date().toISOString(), building.source_connection_id);
-        else markUserFenixSessionExpired(building.data_user_id, 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.');
-      }
-      return { processId: project.id, certificate: null, issue: {
-        id: `${project.id}-certificate-metadata`, name: 'Certificado de aprovação', type: 'Documento oficial · Fênix',
-        available: false, source: 'fenix' as const, processId: project.id, kind: 'certificate' as const,
-        status: missing ? 'metadata_missing' : 'metadata_error',
-        availabilityMessage: missing ? 'O Fênix não retornou certificado para este processo.' : unauthorized ? 'Sessão do Fênix expirada. Reconecte sua conta em Configurações.' : 'Falha ao consultar o certificado oficial. Tente consultar novamente.'
-      } };
-    }
-  }));
-  const certificateByProcess = new Map(certificateEntries.filter((entry: any) => entry?.certificate).map((entry: any) => [entry.processId, entry.certificate]));
-  const certificateIssues = new Map(certificateEntries.filter((entry: any) => entry?.issue).map((entry: any) => [entry.processId, entry.issue]));
-  const withCertificates = enriched.map((item) => {
-    const certificate = certificateByProcess.get(item.id);
-    const issue = certificateIssues.get(item.id);
-    const enrichedItem = certificate ? { ...item, documents: [...item.documents, { id: `${item.id}-certificate`, name: certificate.filename, type: 'Certificado de aprovação · Fênix', available: true, source: 'fenix' as const, processId: item.id, kind: 'certificate' as const }] }
-      : issue ? { ...item, documents: [...item.documents, issue] } : item;
-    const fenixActions = computeFenixProcessActions({
-      process: {
-        ...enrichedItem,
-        payload: enrichedItem.raw,
-        validUntil: projectProfile?.validUntil
-      },
-      buildingId: building.id
-    });
-    return { ...enrichedItem, fenixActions };
-  });
-  return res.json({ building: {
-    id: building.id, reference: building.reference, municipality: building.municipality, address: officialProfile?.address || projectProfile?.address || building.address,
-    sourceAccountName: building.source_account_name || null,
-    area: officialProfile?.totalArea || projectProfile?.totalArea || building.area,
-    floors: officialProfile?.floors || projectProfile?.floors || building.floors,
-    height: officialProfile?.height || projectProfile?.height || building.height,
-    technicalFacts: projectProfile?.technicalFacts || [],
-    use: officialProfile?.use || projectProfile?.use || '',
-    totalArea: officialProfile?.totalArea || projectProfile?.totalArea,
-    buildingArea: officialProfile?.buildingArea || projectProfile?.buildingArea,
-    areaToBeBuilt: officialProfile?.areaToBeBuilt || projectProfile?.areaToBeBuilt,
-    validUntil: projectProfile?.validUntil || ''
-  }, processes: withCertificates });
+const buildingDetailService = createBuildingDetailService({
+  ownedBuilding,
+  db,
+  deduplicateProcesses,
+  getFenixEdificationProfile,
+  getTechnicalProjectBuildingProfile,
+  logger,
+  FenixError,
+  storedTechnicalTimeline,
+  getTechnicalProjectDaes,
+  markUserFenixSessionExpired,
+  getTechnicalProjectProtocolReceiptInfo,
+  isApprovedProcess,
+  getTechnicalProjectCertificateInfo,
+  computeFenixProcessActions
 });
-
+app.get('/api/buildings/:id', async (req, res) => {
+  const result = await buildingDetailService.getBuildingDetail(res.locals.user, String(req.params.id || ''));
+  if (!result) return res.status(404).json({ error: 'Edificação não encontrada.' });
+  return res.json(result);
+});
 app.post('/api/buildings/:buildingId/history/refresh', async (req, res) => {
   const user = res.locals.user;
   if (user.demo) return res.status(400).json({ error: 'A atualização do histórico está disponível nas contas conectadas ao Fênix.' });
@@ -3451,60 +3276,7 @@ app.post('/api/buildings/:buildingId/history/refresh', async (req, res) => {
   }
 });
 
-app.get('/api/renewals', (req, res) => {
-  const userId = res.locals.user.id;
-  const sourceUserIds = dataUserIds(userId);
-  const archivedView = req.query.view === 'archived';
-  const configuredMonths = Number(getSetting('renewal_window_months') || 2);
-  const windowMonths = Number.isInteger(configuredMonths) && configuredMonths >= 1 && configuredMonths <= 24 ? configuredMonths : 2;
-  const configuredOverdueDays = Number(getSetting('renewal_overdue_limit_days') ?? 60);
-  const overdueLimitDays = Number.isInteger(configuredOverdueDays) && configuredOverdueDays >= 0 && configuredOverdueDays <= 365 ? configuredOverdueDays : 60;
-  const rows = db.prepare(`SELECT p.id,p.building_id,p.protocol,p.type,p.status,p.stage,p.payload,
-    b.reference AS building_reference,b.municipality,h.timeline_json,d.disposition,fc.label AS source_account_name,fc.id AS source_connection_id,fc.paused AS source_account_paused
-    FROM processes p JOIN buildings b ON b.id=p.building_id AND b.user_id=p.user_id
-    LEFT JOIN fenix_connections fc ON fc.id=p.source_connection_id
-    LEFT JOIN process_histories h ON h.user_id=p.user_id AND h.process_id=p.id
-    LEFT JOIN renewal_dispositions d ON d.process_id=p.id
-    WHERE p.user_id IN (${sqlMarks(sourceUserIds.length)}) AND ${ACTIVE_BUILDING_SQL} AND p.id LIKE 'technicalproject:%' AND (lower(p.type) LIKE '%avcb%' OR lower(p.type) LIKE '%clcb%')`)
-    .all(...sourceUserIds) as Array<{ id:string; building_id:string; protocol:string; type:string; status:string; stage:string; payload:string; building_reference:string; municipality:string; timeline_json:string|null; disposition:string|null; source_account_name:string|null; source_connection_id:string|null; source_account_paused:number|null }>;
-  const bahiaDateParts = (date: Date) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bahia', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date).map((part) => [part.type, part.value]));
-  const todayParts = bahiaDateParts(new Date());
-  const thisMonth = Number(todayParts.year) * 12 + Number(todayParts.month) - 1;
-  const todayOrdinal = Date.UTC(Number(todayParts.year), Number(todayParts.month) - 1, Number(todayParts.day)) / 86_400_000;
-  const byProtocol = new Map<string, any>();
-  for (const row of rows) {
-    let timeline: Array<{ label?: string; date?: string }> = [];
-    try { const parsed = JSON.parse(row.timeline_json || '[]'); if (Array.isArray(parsed)) timeline = parsed; } catch { /* history is optional */ }
-    const homologation = timeline.filter((event) => /homologad|aprovad|certificad/i.test(event.label || '') && event.date && Number.isFinite(Date.parse(event.date)))
-      .sort((a,b) => Date.parse(b.date!) - Date.parse(a.date!))[0];
-    if (!homologation) continue;
-    const approvedAt = new Date(homologation.date!);
-    const approvedParts = bahiaDateParts(approvedAt);
-    const approvedDay = Number(approvedParts.day);
-    const renewal = new Date(Date.UTC(Number(approvedParts.year) + 1, Number(approvedParts.month) - 1, approvedDay, 15));
-    if (renewal.getUTCDate() !== approvedDay) renewal.setUTCDate(0);
-    const renewalParts = bahiaDateParts(renewal);
-    const monthDelta = Number(renewalParts.year) * 12 + Number(renewalParts.month) - 1 - thisMonth;
-    const renewalOrdinal = Date.UTC(Number(renewalParts.year), Number(renewalParts.month) - 1, Number(renewalParts.day)) / 86_400_000;
-    const daysUntilRenewal = renewalOrdinal - todayOrdinal;
-    if (archivedView ? !row.disposition : Boolean(row.disposition) || monthDelta > windowMonths || (daysUntilRenewal < 0 && -daysUntilRenewal > overdueLimitDays)) continue;
-    const key = `${row.building_id}:${row.protocol || row.id}`;
-    const existing = byProtocol.get(key);
-    if (existing && Date.parse(existing.homologatedAt) >= approvedAt.getTime()) continue;
-    byProtocol.set(key, {
-      id: row.id, buildingId: row.building_id, buildingReference: row.building_reference,
-      sourceAccountName: row.source_account_name,
-      sourceConnectionId: row.source_connection_id,
-      sourceAccountPaused: Boolean(row.source_account_paused),
-      municipality: row.municipality, protocol: row.protocol, type: row.type,
-      status: row.status, stage: row.stage, homologatedAt: approvedAt.toISOString(), renewalAt: renewal.toISOString(),
-      monthsUntilRenewal: monthDelta, daysUntilRenewal,
-      severity: daysUntilRenewal < 0 ? 'overdue' : monthDelta <= 0 ? 'urgent' : monthDelta === 1 ? 'attention' : 'normal',
-      urgency: monthDelta <= 0 ? 'current' : monthDelta === 1 ? 'next' : monthDelta === 2 ? 'upcoming' : 'later', disposition: row.disposition
-    });
-  }
-  return res.json({ windowMonths, overdueLimitDays, renewals: [...byProtocol.values()].sort((a,b) => Date.parse(a.renewalAt)-Date.parse(b.renewalAt)) });
-});
+app.use('/api', renewalsRouter);
 
 app.put('/api/renewals/:id/disposition', (req, res) => {
   const user = res.locals.user;
@@ -4756,29 +4528,33 @@ app.use(errorHandler);
 
 const server = app.listen(port, '127.0.0.1', () => logger.info(`Fênix Painel disponível localmente na porta ${port}`));
 async function runDueSyncs() {
-  const activeAfter = new Date().toISOString();
-  const users = db.prepare(`SELECT DISTINCT u.id, u.last_sync FROM users u JOIN sessions s ON s.user_id = u.id AND s.expires_at > ?
-    WHERE u.demo = 0 AND u.session_ciphertext IS NOT NULL`).all(activeAfter) as { id: string; last_sync: string | null }[];
-  for (const { id, last_sync } of users) {
+  const users = db.prepare(`SELECT u.id, u.last_sync,
+      (SELECT max(started_at) FROM sync_runs r WHERE r.user_id = u.id) AS last_attempt
+    FROM users u
+    WHERE u.demo = 0 AND u.session_ciphertext IS NOT NULL AND u.fenix_session_expired = 0
+      AND u.id NOT LIKE 'fenix-linked:%'`).all() as { id: string; last_sync: string | null; last_attempt: string | null }[];
+  for (const { id, last_sync, last_attempt } of users) {
     const intervalMinutes = userPreferences(id).sync_interval_minutes;
     const processCount = (db.prepare("SELECT COUNT(*) AS count FROM processes WHERE user_id=? AND id LIKE 'technicalproject:%'").get(id) as { count: number }).count;
     const historyCount = (db.prepare("SELECT COUNT(*) AS count FROM process_histories WHERE user_id=?").get(id) as { count: number }).count;
     const historyState = db.prepare('SELECT status FROM history_refresh_state WHERE user_id=?').get(id) as { status: string } | undefined;
-    const lastSyncTime = Date.parse(last_sync || '');
-    const syncDue = intervalMinutes > 0 && (!Number.isFinite(lastSyncTime) || Date.now() - lastSyncTime >= intervalMinutes * 60_000);
+    const lastSyncTime = Math.max(Date.parse(last_sync || '') || 0, Date.parse(last_attempt || '') || 0);
+    const syncDue = intervalMinutes > 0 && Date.now() - lastSyncTime >= intervalMinutes * 60_000;
     if (syncDue) await executeSync(id, 'automatic');
     else if (intervalMinutes > 0 && processCount > 0 && (historyCount === 0 || ['partial', 'interrupted', 'error'].includes(historyState?.status || '')) && !historyRefreshInProgress.has(id)) scheduleHistoryRefresh(id);
   }
-  const linked = db.prepare(`SELECT c.id,c.data_user_id,c.owner_user_id,u.last_sync,
-      (SELECT count(*) FROM fenix_connection_buildings b WHERE b.connection_id=c.id AND b.selected=1) AS selected_count
+  const linked = db.prepare(`SELECT c.id,c.data_user_id,c.owner_user_id,c.status,c.updated_at,u.last_sync,
+      (SELECT count(*) FROM fenix_connection_buildings b WHERE b.connection_id=c.id AND b.selected=1) AS selected_count,
+      (SELECT max(started_at) FROM sync_runs r WHERE r.user_id = c.data_user_id) AS last_attempt
     FROM fenix_connections c JOIN users owner ON owner.id=c.owner_user_id
     JOIN users u ON u.id=c.data_user_id
-    WHERE owner.demo=0 AND c.paused=0 AND c.status<>'reauth_required' AND u.session_ciphertext IS NOT NULL
-      AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=owner.id AND s.expires_at > ?)`).all(activeAfter) as Array<{ id: string; data_user_id: string; owner_user_id: string; last_sync: string | null; selected_count: number }>;
+    WHERE owner.demo=0 AND c.paused=0 AND c.status<>'reauth_required' AND u.session_ciphertext IS NOT NULL`).all() as Array<{ id: string; data_user_id: string; owner_user_id: string; status: string; updated_at: string; last_sync: string | null; selected_count: number; last_attempt: string | null }>;
   for (const connection of linked) {
     const intervalMinutes = userPreferences(connection.owner_user_id).sync_interval_minutes;
-    const lastSyncTime = Date.parse(connection.last_sync || '');
-    if (intervalMinutes > 0 && (!Number.isFinite(lastSyncTime) || Date.now() - lastSyncTime >= intervalMinutes * 60_000)) await executeSync(connection.data_user_id, 'automatic');
+    const attemptTime = Date.parse(connection.last_attempt || '') || 0;
+    const reauthenticatedAfterAttempt = connection.status === 'active' && (Date.parse(connection.updated_at || '') || 0) > attemptTime && attemptTime > (Date.parse(connection.last_sync || '') || 0);
+    const lastSyncTime = Math.max(Date.parse(connection.last_sync || '') || 0, reauthenticatedAfterAttempt ? 0 : attemptTime);
+    if (intervalMinutes > 0 && Date.now() - lastSyncTime >= intervalMinutes * 60_000) await executeSync(connection.data_user_id, 'automatic');
     else if (connection.selected_count) {
       const processCount = (db.prepare("SELECT COUNT(*) AS count FROM processes WHERE user_id=? AND id LIKE 'technicalproject:%'").get(connection.data_user_id) as { count: number }).count;
       const historyCount = (db.prepare('SELECT COUNT(*) AS count FROM process_histories WHERE user_id=?').get(connection.data_user_id) as { count: number }).count;
