@@ -7,6 +7,11 @@ export type WebPushVapid = { subject: string; publicKey: string; privateKey: str
 
 export const serverPort = () => Number(process.env.PORT || 3001);
 
+export const painelIntegrationSecret = () => {
+  const secret = process.env.PAINEL_INTEGRATION_SECRET?.trim() || '';
+  return Buffer.byteLength(secret, 'utf8') >= 32 ? secret : undefined;
+};
+
 export const isProductionEnv = () => process.env.NODE_ENV === 'production';
 
 export const dataDirPath = () => resolve(process.env.DATA_DIR || join(process.cwd(), 'data'));
