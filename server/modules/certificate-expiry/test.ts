@@ -10,7 +10,7 @@ import { errorHandler } from '../../core/errors.js';
 import { createRouter } from './controller.js';
 import { createRepository, DIGEST_EVENT } from './repository.js';
 import {
-  buildItems, classifyFailure, createService, daysBetween, isDigestDue, isRetryDue, localDateTimeAt, parseSettings,
+  buildItems, certificateType, classifyFailure, createService, daysBetween, isDigestDue, isRetryDue, localDateTimeAt, parseSettings,
   scheduledRetryDelayMs, settingsFromStored, type CertificateExpirySettings
 } from './service.js';
 
@@ -115,6 +115,25 @@ test('threshold selection uses civil dates in America/Bahia', () => {
   assert.deepEqual(items.map((item) => [item.protocol, item.certificateType, item.daysRemaining, item.thresholdDays]), [['A', 'AVCB', 30, 30]]);
   assert.equal(buildItems(rows, BAHIA, '2027-05-02').length, 0);
   assert.deepEqual(buildItems(rows, { ...BAHIA, days: [29, 30] }, '2027-05-01').map((item) => item.protocol), ['B', 'A']);
+});
+
+test('certificateType recognizes Fênix PTSAVCB and PTSCLCB labels', () => {
+  assert.equal(certificateType('Solicitação · PTSAVCB - Análise', 'ptsavcb-analise'), 'AVCB');
+  assert.equal(certificateType('Projeto técnico · PTSCLCB - Reanálise', 'ptsclcb-reanalise'), 'CLCB');
+  assert.equal(certificateType('PTSAVCBPTOTEP'), 'AVCB');
+  assert.equal(certificateType('PTSCLCB1'), 'CLCB');
+  assert.equal(certificateType('Solicitação · Vistoria', 'vistoria'), null);
+  assert.equal(certificateType('PTSAVCB e PTSCLCB'), null);
+});
+
+test('buildItems accepts real Fênix PTSAVCB and PTSCLCB rows', () => {
+  const rows = [
+    { processId: 'p1', protocol: 'A', type: 'Solicitação · PTSCLCB - Análise', payload: processPayload('2027-05-31'), buildingId: 'b1', buildingName: 'B1' },
+    { processId: 'p2', protocol: 'B', type: 'Projeto técnico · PTSAVCB - Reanálise', payload: processPayload('2027-05-31'), buildingId: 'b2', buildingName: 'B2' },
+    { processId: 'p3', protocol: 'C', type: 'Solicitação · Vistoria', payload: processPayload('2027-05-31'), buildingId: 'b3', buildingName: 'B3' }
+  ];
+  const items = buildItems(rows, BAHIA, '2027-05-01');
+  assert.deepEqual(items.map((item) => [item.protocol, item.certificateType]), [['B', 'AVCB'], ['A', 'CLCB']]);
 });
 
 test('threshold selection stays exact across DST changes (America/New_York and America/Sao_Paulo)', () => {
